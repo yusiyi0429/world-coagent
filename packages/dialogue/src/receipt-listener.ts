@@ -12,7 +12,7 @@ type Receipt = {
   startMs?: number;
   endMs?: number;
 };
-type Classify = (input: { question: string; signal: AbortSignal }) => Promise<{ complete?: unknown }>;
+export type Classify = (input: { question: string; signal: AbortSignal }) => Promise<{ complete?: unknown }>;
 
 // Short-lived post-wake ASR. In question mode it supplies the question only;
 // native captions remain the meeting history and speaker evidence.

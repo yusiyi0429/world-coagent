@@ -1,10 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import { ParticipantAsr } from '@nexus/session/speech.mjs';
 import { isBareWake, AddressedTurns, wakeNames } from './addressing.ts';
-import { pcmRms } from './voice-loop.mjs';
+import { pcmRms } from './voice-loop.ts';
+import type { Seed } from './addressing.ts';
+import type { AsrEntry, AsrStream, CreateAsr } from './types.ts';
+import type { WakeAnchor } from './voice-loop.ts';
+
+type ContextEntry = AsrEntry & { source: string };
+type WakeCandidate = { startMs: number; endMs: number; observedAt: number; final: boolean; seed?: Seed };
 
 // One continuous mixed-audio stream provides provisional context and gated wake detection.
 export class FastWake {
+  declare speech: unknown;
+  declare enabled: () => boolean;
+  declare onWake: (anchor: WakeAnchor) => boolean;
+  declare allowQuestions: boolean;
+  declare onContext: ((entry: ContextEntry) => { id: string | null } | null | undefined) | null;
+  declare wakeEnabled: () => boolean;
+  declare clock: () => number;
+  declare threshold: number;
+  declare createAsr: CreateAsr;
+  declare prefix: RegExp;
+  declare preroll: { pcm: Buffer; at: number }[];
+  declare epoch: number;
+  declare contextEpoch: number;
+  declare retryAt: number;
+  declare lastVoice: number;
+  declare metrics: { triggers: number; gaps: number; lastTriggerAt?: number };
+  declare stream: AsrStream | null | undefined;
+  declare candidate: WakeCandidate | null | undefined;
+  declare wakeBlockedThroughMs: number | undefined;
+  declare lastWakeEndMs: number | undefined;
   constructor({
     speech,
     enabled,
@@ -15,7 +41,17 @@ export class FastWake {
     clock = Date.now,
     threshold = 140,
     createAsr = (s, o) => new ParticipantAsr(s, o),
-  } = {}) {
+  }: {
+    speech: unknown;
+    enabled: () => boolean;
+    onWake: (anchor: WakeAnchor) => boolean;
+    allowQuestions?: boolean;
+    onContext?: ((entry: ContextEntry) => { id: string | null } | null | undefined) | null;
+    wakeEnabled?: () => boolean;
+    clock?: () => number;
+    threshold?: number;
+    createAsr?: CreateAsr;
+  }) {
     Object.assign(this, {
       speech,
       enabled,
@@ -43,7 +79,7 @@ export class FastWake {
     this.candidate = null;
     this.preroll = [];
   }
-  push(pcm, at = this.clock() - 200) {
+  push(pcm: Buffer, at = this.clock() - 200) {
     if (!this.enabled()) {
       if (this.stream || this.candidate) this.stopStream();
       return;

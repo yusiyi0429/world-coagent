@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { QuestionFeedback } from '../packages/dialogue/src/question-feedback.ts';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';
+import { VoiceLoop } from '../packages/dialogue/src/voice-loop.ts';
 const flush = () => new Promise((r) => setImmediate(r));
 const pcm = Buffer.alloc(6400);
 for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(1000, i);

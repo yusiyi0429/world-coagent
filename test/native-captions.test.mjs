@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { NativeCaptions } from '../packages/feishu/src/native-captions.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';
+import { VoiceLoop } from '../packages/dialogue/src/voice-loop.ts';
 const id = '7700000000000000102',
   no = '100000008';
 function setup(t) {

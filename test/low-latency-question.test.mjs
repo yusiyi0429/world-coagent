@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';
-import { FastWake } from '../packages/dialogue/src/fast-wake.mjs';
+import { VoiceLoop } from '../packages/dialogue/src/voice-loop.ts';
+import { FastWake } from '../packages/dialogue/src/fast-wake.ts';
 import { MeetingSession } from '../packages/session/src/session.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 const flush = () => new Promise((r) => setImmediate(r));

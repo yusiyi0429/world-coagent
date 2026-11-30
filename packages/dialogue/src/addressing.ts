@@ -25,7 +25,8 @@ export type PendingQuestion = (
   lastAudioEndMs?: number;
   lastSpeechEndMs?: number;
   sealedEndMs?: number;
-  checkedSignature?: string;
+  checkedSignature?: string | null;
+  boundaryFailures?: number;
   inputStartMs?: number;
   seed?: Seed;
 };
@@ -41,12 +42,13 @@ export type AddressIntent =
         | 'later_context'
         | 'awaiting_speaker'
         | 'other_speaker';
+      text?: undefined;
     }
-  | { kind: 'stop'; sourceId: string }
+  | { kind: 'stop'; sourceId: string; text?: undefined }
   | { kind: 'listening' | 'wake'; text: string }
-  | { kind: 'question'; question: string; sourceIds: string[] }
-  | { kind: 'end_candidate'; question: string; signature: string; sourceIds: string[] }
-  | { kind: 'capture_failed'; reason: string };
+  | { kind: 'question'; question: string; sourceIds: string[]; text?: undefined }
+  | { kind: 'end_candidate'; question: string; signature: string; sourceIds: string[]; text?: undefined }
+  | { kind: 'capture_failed'; reason: string; text?: undefined };
 
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fillers = '(?:(?:你好|您好|好的|好|那个|诶|哎|嗨|嘿|请|麻烦|hi\\b|hey\\b|hello\\b)[，,、。!！\\s]*)*';

@@ -8,7 +8,7 @@ import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
 import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
 import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.ts';
-import { FastWake } from '@nexus/dialogue/fast-wake.mjs';
+import { FastWake } from '@nexus/dialogue/fast-wake.ts';
 import { slowModelDefault } from '@nexus/dialogue/slow-brain.ts';
 import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.ts';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';

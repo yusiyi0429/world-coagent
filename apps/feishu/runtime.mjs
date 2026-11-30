@@ -16,7 +16,7 @@ import { MeetingSession } from '@nexus/session/session.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
 import { PulseMicrophone, receiveMeetingAudio } from '@nexus/feishu/audio.mjs';
-import { FastWake } from '@nexus/dialogue/fast-wake.mjs';
+import { FastWake } from '@nexus/dialogue/fast-wake.ts';
 import { voiceProfile } from '@nexus/dialogue/voice-profile.ts';
 import { NativeCaptions, contextOnlyLoop } from '@nexus/feishu/native-captions.mjs';
 import { handleNativeEvents } from './native-events.mjs';

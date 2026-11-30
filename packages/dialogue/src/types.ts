@@ -14,6 +14,7 @@ export type AsrStream = {
   push: (pcm: Buffer, at: number) => void;
   close: () => void;
   ended?: boolean;
+  channel?: { done: Promise<unknown> };
 };
 
 export type CreateAsr = (

@@ -1,6 +1,8 @@
 // A short receipt confirms audio activity after wake, not the question's meaning
 // or speaker identity. Feishu captions remain authoritative for the actual task.
-export type FeedbackCapture = { acknowledgedAt: number; audioHeardAt?: number };
+import type { PendingQuestion } from './addressing.ts';
+
+type FeedbackCapture = PendingQuestion;
 
 type PauseHandler = (capture: FeedbackCapture, pause: { audioEndMs: number | null; voiceMs: number }) => void;
 
@@ -56,7 +58,7 @@ export class QuestionFeedback {
   }) {
     if (!this.sync(capture) || this.sent || !voiced) return;
     const endMs = startMs + durationMs,
-      after = capture.acknowledgedAt + this.guardMs;
+      after = Number(capture.acknowledgedAt) + this.guardMs;
     if (!Number.isFinite(after) || endMs <= after || endMs > this.clock() + 1000) return;
     if (this.lastEndMs !== null && startMs - this.lastEndMs > 700) this.voiceMs = 0;
     this.voiceMs += Math.max(0, endMs - Math.max(startMs, after));

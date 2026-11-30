@@ -4,9 +4,103 @@ import { ParticipantAsr } from '@nexus/session/speech.mjs';
 import { AddressedTurns, wakeNames, isBareWake } from './addressing.ts';
 import { QuestionFeedback } from './question-feedback.ts';
 import { ReceiptListener } from './receipt-listener.ts';
+import type { Classify } from './receipt-listener.ts';
+import type { PendingQuestion, Seed, TranscriptEvent } from './addressing.ts';
+import type { AsrEntry, AsrStream, CreateAsr } from './types.ts';
 
-const active = new Set(['acknowledging', 'retrieving', 'reasoning', 'synthesizing', 'playing', 'reporting_failure']);
-export const pcmRms = (pcm) => {
+type AcceptedEvent = TranscriptEvent & { id: string; payload: NonNullable<TranscriptEvent['payload']> };
+type SessionEntry = AcceptedEvent & { at: number };
+
+export type VoiceSession = {
+  deferSpeechDuringAnswer?: boolean;
+  current?: { status?: string } | null;
+  transcript(
+    entry: AsrEntry,
+    options: { operationId?: string | null },
+  ): AcceptedEvent | { id: null; ignored?: boolean };
+  transcriptBatch(
+    items: AsrEntry[],
+    options: Record<string, unknown>,
+  ): { events: unknown[]; results: (AcceptedEvent | null)[]; receipt: unknown };
+  append(type: string, payload: Record<string, unknown>): unknown;
+  stop(reason: string): unknown;
+  latestTranscript(): SessionEntry[];
+  send(request: { requestId: string; text: string; timing: Record<string, unknown> }): { answerId: string };
+  resetContext(): unknown;
+};
+
+type Responder = (options: {
+  signal: AbortSignal;
+  onStart?: () => void;
+}) => Promise<{ kind: string } | null | undefined>;
+
+type Receipt = {
+  capture?: PendingQuestion | null;
+  controller: AbortController;
+  played: boolean;
+  owned: boolean;
+  audioEndMs?: number | null;
+  origin?: string;
+  started?: boolean;
+  done?: Promise<unknown>;
+  cancelledForSpeech?: boolean;
+};
+
+type ReadyQuestion = {
+  kind?: string;
+  question: string;
+  sourceIds: string[];
+  audioEndMs?: number;
+  transcriptAt?: number;
+  participantId?: string | null;
+};
+
+type QuestionDetails = {
+  audioEndMs: number;
+  question?: string;
+  transcriptAt?: number;
+  startMs?: number;
+  endMs?: number;
+};
+
+export type WakeAnchor = { startMs: number; endMs: number; seed?: Seed };
+
+type Frame = { pcm: Buffer; at: number };
+
+type VoiceLoopOptions = {
+  speech: unknown;
+  session: VoiceSession;
+  threshold?: number;
+  clock?: () => number;
+  onState?: (state: Record<string, unknown>) => void;
+  classifyAddress?:
+    | ((input: {
+        text: unknown;
+        recent: unknown[];
+        signal: AbortSignal;
+      }) => Promise<{ addressed?: unknown; question?: string }>)
+    | null;
+  classifyQuestionEnd?: Classify | null;
+  classifyAuxiliaryEnd?: Classify | null;
+  twoStageWake?: boolean;
+  auxiliaryReceipt?: boolean;
+  lowLatencyQuestions?: boolean;
+  wakeResponder?: Responder;
+  questionResponder?: Responder | null;
+  captureFailureResponder?: Responder | null;
+  cueTimeoutMs?: number;
+  createAsr?: CreateAsr;
+};
+
+const active = new Set<string | undefined>([
+  'acknowledging',
+  'retrieving',
+  'reasoning',
+  'synthesizing',
+  'playing',
+  'reporting_failure',
+]);
+export const pcmRms = (pcm: Buffer) => {
   if (!pcm.length || pcm.length % 2) throw Error('Invalid PCM frame');
   let sum = 0;
   for (let i = 0; i < pcm.length; i += 2) sum += pcm.readInt16LE(i) ** 2;
@@ -15,6 +109,53 @@ export const pcmRms = (pcm) => {
 
 // The desktop output is mixed audio. Never invent individual speaker identities.
 export class VoiceLoop {
+  declare cueTimeoutMs: number;
+  declare speech: unknown;
+  declare session: VoiceSession;
+  declare threshold: number;
+  declare clock: () => number;
+  declare onState: (state: Record<string, unknown>) => void;
+  declare createAsr: CreateAsr;
+  declare classifyAddress: VoiceLoopOptions['classifyAddress'];
+  declare decision: AbortController | null;
+  declare decisions: number[];
+  declare classifyQuestionEnd: Classify | null;
+  declare endDecision: AbortController | null;
+  declare endVerdict: { capture: PendingQuestion; signature: string } | null;
+  declare wakeResponder: Responder;
+  declare twoStageWake: boolean;
+  declare lowLatencyQuestions: boolean;
+  declare questionResponder: Responder | null;
+  declare captureFailureResponder: Responder | null;
+  declare answerReceipts: Map<string, Receipt>;
+  declare questionFeedback: QuestionFeedback;
+  declare turns: AddressedTurns;
+  declare receiptListener: ReceiptListener | undefined;
+  declare running: boolean;
+  declare questionPreroll: Frame[];
+  declare preroll: Frame[];
+  declare streams: Set<AsrStream>;
+  declare stream: AsrStream | null | undefined;
+  declare lastVoice: number;
+  declare retryAfter: number;
+  declare epoch: number;
+  declare inputMode: string;
+  declare metrics: {
+    frames: number;
+    voiceFrames: number;
+    lastAudioAt: number | null;
+    lastVoiceAt: number | null;
+    transcripts: number;
+    questions: number;
+    lastFinalTranscriptAt?: number;
+  };
+  declare captureFailureActive: boolean | undefined;
+  declare captureReceipt: Receipt | null | undefined;
+  declare answerReceipt: Receipt | null | undefined;
+  declare wakeController: AbortController | null | undefined;
+  declare wakeReply: Promise<unknown> | null | undefined;
+  declare activityRunMs: number | undefined;
+  declare lastActivityFrameAt: number | undefined;
   constructor({
     speech,
     session,
@@ -32,7 +173,7 @@ export class VoiceLoop {
     captureFailureResponder = null,
     cueTimeoutMs = 4000,
     createAsr = (speech, options) => new ParticipantAsr(speech, options),
-  } = {}) {
+  }: VoiceLoopOptions) {
     this.cueTimeoutMs = cueTimeoutMs;
     this.speech = speech;
     this.session = session;
@@ -107,7 +248,11 @@ export class VoiceLoop {
   get busy() {
     return Boolean(this.captureFailureActive) || active.has(this.session.current?.status);
   }
-  transcript(entry, epoch, { contextOnly = false, operationId = null } = {}) {
+  transcript(
+    entry: AsrEntry,
+    epoch: number,
+    { contextOnly = false, operationId = null }: { contextOnly?: boolean; operationId?: string | null } = {},
+  ) {
     if (!this.running || epoch !== this.epoch) return { id: null };
     const event = this.session.transcript(entry, { operationId });
     if (!event.id) return event;
@@ -116,7 +261,7 @@ export class VoiceLoop {
   }
   // 批量入口：整批（含 checkpoint）一次提交，再逐条沿用单条接纳后的唤醒/对齐副作用。
   // 与单条路径的差异：副作用在整批安装后按序执行，供 turns.observe 读取的投影包含同批后续条目。
-  transcriptBatch(items, epoch, options = {}) {
+  transcriptBatch(items: AsrEntry[], epoch: number, options: { contextOnly?: boolean; checkpoint?: unknown } = {}) {
     if (!this.running || epoch !== this.epoch) return { events: [], results: items.map(() => null), receipt: null };
     const result = this.session.transcriptBatch(items, options);
     result.results.forEach((event, index) => {
@@ -124,7 +269,7 @@ export class VoiceLoop {
     });
     return result;
   }
-  afterTranscript(entry, event, { contextOnly = false } = {}) {
+  afterTranscript(entry: AsrEntry, event: AcceptedEvent, { contextOnly = false } = {}) {
     if (
       entry.participantId === this.turns.pending?.speaker &&
       (!Number.isFinite(this.turns.pending?.sealedEndMs) || entry.startMs <= this.turns.pending.sealedEndMs + 1000)
@@ -167,7 +312,7 @@ export class VoiceLoop {
       this.announceWake({ sourceId: event.id, startMs: entry.startMs, endMs: entry.endMs, source: this.inputMode });
     this.onState({ type: 'transcript', intent: intent.kind, questionText: intent.text || '', final: entry.final });
   }
-  armWake(anchor) {
+  armWake(anchor: WakeAnchor) {
     if (!this.running || this.busy) return false;
     if (this.turns.pending) {
       const p = this.turns.pending;
@@ -184,7 +329,7 @@ export class VoiceLoop {
     }
     if (!this.turns.arm(anchor)) return false;
     if (this.lowLatencyQuestions) {
-      const p = this.turns.pending;
+      const p = this.turns.pending!;
       p.phase = 'listening';
       p.acknowledgedAt = this.clock();
       p.inputStartMs = anchor.seed ? anchor.startMs : anchor.endMs;
@@ -212,7 +357,7 @@ export class VoiceLoop {
     this.announceWake({ ...anchor, source: 'name_only_asr' });
     return true;
   }
-  announceWake(details) {
+  announceWake(details: { startMs: number; endMs: number; source: string; sourceId?: string }) {
     if ((this.wakeController && !this.wakeController.signal.aborted) || !this.turns.pending) return;
     const pending = this.turns.pending,
       controller = new AbortController(),
@@ -251,7 +396,7 @@ export class VoiceLoop {
         }
       })
       .finally(() => {
-        clearTimeout(timer);
+        clearTimeout(timer ?? undefined);
         if (this.wakeController === controller) {
           this.wakeController = null;
           this.wakeReply = null;
@@ -263,20 +408,30 @@ export class VoiceLoop {
       ? this.turns.pending
       : null;
   }
-  startQuestionReceipt(capture, { audioEndMs, origin = 'audio_pause' } = {}) {
+  startQuestionReceipt(
+    capture: PendingQuestion,
+    { audioEndMs, origin = 'audio_pause' }: { audioEndMs?: number | null; origin?: string } = {},
+  ) {
     if (!this.questionResponder || this.captureReceipt?.capture === capture) return this.captureReceipt;
-    const feedback = { capture, controller: new AbortController(), played: false, owned: false, audioEndMs, origin };
+    const feedback: Receipt = {
+      capture,
+      controller: new AbortController(),
+      played: false,
+      owned: false,
+      audioEndMs,
+      origin,
+    };
     this.captureReceipt = feedback;
     feedback.done = this.playQuestionReceipt(feedback, origin);
     feedback.done.catch(() => {});
     return feedback;
   }
-  async playQuestionReceipt(feedback, origin, answerId) {
+  async playQuestionReceipt(feedback: Receipt, origin: string | undefined, answerId?: string) {
     const { controller, audioEndMs } = feedback;
     controller.signal.throwIfAborted();
     const timer = this.lowLatencyQuestions ? setTimeout(() => controller.abort(), 4000) : null;
     try {
-      const receipt = await this.questionResponder({
+      const receipt = await this.questionResponder!({
         signal: controller.signal,
         onStart: () => {
           controller.signal.throwIfAborted();
@@ -309,16 +464,24 @@ export class VoiceLoop {
       if (!controller.signal.aborted) this.session.append('question.receipt_failed', { origin, answerId });
       throw error;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer ?? undefined);
     }
   }
-  async acknowledgeQuestion({ answerId, signal, audioEndMs }) {
+  async acknowledgeQuestion({
+    answerId,
+    signal,
+    audioEndMs,
+  }: {
+    answerId: string;
+    signal?: AbortSignal;
+    audioEndMs?: number | null;
+  }) {
     // Only audio output waits for a preceding wake cue; model work is parallel.
     if (this.lowLatencyQuestions && this.wakeReply) await this.wakeReply;
     signal?.throwIfAborted();
     const prior = this.answerReceipts.get(answerId);
     this.answerReceipts.delete(answerId);
-    const feedback = prior || { controller: new AbortController(), played: false, owned: true, audioEndMs };
+    const feedback: Receipt = prior || { controller: new AbortController(), played: false, owned: true, audioEndMs };
     const cancel = () => feedback.controller.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) cancel();
@@ -335,7 +498,7 @@ export class VoiceLoop {
       }
       // No early receipt (or a failed attempt): confirm immediately after native
       // acceptance. Do not add another deliberate "thinking" delay or filler.
-      const fallback = prior ? { controller: new AbortController(), played: false, owned: true } : feedback;
+      const fallback: Receipt = prior ? { controller: new AbortController(), played: false, owned: true } : feedback;
       activeReceipt = fallback;
       this.answerReceipt = fallback;
       const cancelFallback = () => fallback.controller.abort();
@@ -373,7 +536,7 @@ export class VoiceLoop {
     this.clearQuestionFeedback({ all: true });
     this.turns.cancelPending();
   }
-  setInputMode(mode) {
+  setInputMode(mode: string) {
     if (!['asr', 'feishu_native'].includes(mode)) throw Error('Invalid transcript input mode');
     if (this.inputMode === mode) return;
     if (this.lowLatencyQuestions) {
@@ -397,7 +560,7 @@ export class VoiceLoop {
     this.inputMode = mode;
     this.turns.speakerAware = this.twoStageWake && mode === 'feishu_native';
   }
-  async decide(event) {
+  async decide(event: AcceptedEvent) {
     if (!this.classifyAddress) return;
     const now = this.clock();
     this.decisions = this.decisions.filter((at) => now - at < 30000);
@@ -444,7 +607,7 @@ export class VoiceLoop {
       if (this.decision === controller) this.decision = null;
     }
   }
-  push(pcm, at = this.clock() - 200) {
+  push(pcm: Buffer, at = this.clock() - 200) {
     if (!this.running) return;
     const now = this.clock(),
       voiced = pcmRms(pcm) >= this.threshold;
@@ -495,7 +658,7 @@ export class VoiceLoop {
         participantId: 'meeting-mix',
         participantName: '会议混合音频（未区分说话人）',
         onTranscript: (entry) => this.transcript(entry, epoch),
-        onGap: (reason) => {
+        onGap: (reason?: string) => {
           if (!this.running || epoch !== this.epoch) return;
           this.retryAfter = this.clock() + 5000;
           this.decision?.abort();
@@ -560,7 +723,11 @@ export class VoiceLoop {
         const controller = new AbortController();
         this.wakeController = controller;
         this.captureFailureActive = true;
-        void abortable((signal) => this.captureFailureResponder({ signal }), controller.signal, this.cueTimeoutMs)
+        void abortable(
+          (signal: AbortSignal) => this.captureFailureResponder!({ signal }),
+          controller.signal,
+          this.cueTimeoutMs,
+        )
           .catch(() => {})
           .finally(() => {
             this.captureFailureActive = false;
@@ -577,13 +744,13 @@ export class VoiceLoop {
       return;
     }
     if (intent?.kind === 'end_candidate') {
-      void this.decideEnd(intent, capture);
+      void this.decideEnd(intent, capture!);
       return;
     }
     if (intent?.kind !== 'question') return;
     this.submitQuestion(intent, capture);
   }
-  failCapture(capture, reason) {
+  failCapture(capture: PendingQuestion | null, reason: string) {
     if (!capture || this.turns.pending !== capture || this.busy) return;
     this.cancelWake();
     this.session.append('question.capture_failed', { reason });
@@ -592,7 +759,11 @@ export class VoiceLoop {
       const controller = new AbortController();
       this.wakeController = controller;
       this.captureFailureActive = true;
-      void abortable((signal) => this.captureFailureResponder({ signal }), controller.signal, this.cueTimeoutMs)
+      void abortable(
+        (signal: AbortSignal) => this.captureFailureResponder!({ signal }),
+        controller.signal,
+        this.cueTimeoutMs,
+      )
         .catch(() => {})
         .finally(() => {
           this.captureFailureActive = false;
@@ -600,7 +771,7 @@ export class VoiceLoop {
         });
     }
   }
-  acceptLowLatencyQuestion(capture, details) {
+  acceptLowLatencyQuestion(capture: PendingQuestion, details: QuestionDetails) {
     if (!this.running || this.busy || this.turns.pending !== capture || !details.question?.trim()) return;
     // Preserve provenance: mixed ASR is a question, not a fake Feishu speaker transcript.
     this.session.append('question.low_latency_accepted', {
@@ -625,7 +796,7 @@ export class VoiceLoop {
       capture,
     );
   }
-  async decideEnd(intent, capture) {
+  async decideEnd(intent: { question: string; signature: string; sourceIds: string[] }, capture: PendingQuestion) {
     if (this.endDecision && !this.endDecision.signal.aborted) return;
     const controller = new AbortController();
     this.endDecision = controller;
@@ -634,7 +805,7 @@ export class VoiceLoop {
     this.session.append('question.boundary_started', { sourceIds: intent.sourceIds, precheck: true });
     this.onState({ type: 'checking_question_end' });
     try {
-      const result = await this.classifyQuestionEnd({ question: intent.question, signal: controller.signal });
+      const result = await this.classifyQuestionEnd!({ question: intent.question, signal: controller.signal });
       if (
         controller.signal.aborted ||
         !this.running ||
@@ -691,7 +862,7 @@ export class VoiceLoop {
     }
     return false;
   }
-  submitQuestion(intent, capture) {
+  submitQuestion(intent: ReadyQuestion, capture: PendingQuestion | null) {
     this.receiptListener?.clear();
     this.session.append('question.addressed', { text: intent.question, sourceIds: intent.sourceIds });
     const selected = this.session.latestTranscript().filter((e) => intent.sourceIds.includes(e.id));
