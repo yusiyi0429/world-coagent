@@ -103,7 +103,7 @@ for (const error of directionErrors) {
   failed = true;
   console.error('Import against the package direction: ' + error);
 }
-const typedPackages = ['knowledge'];
+const typedPackages = ['knowledge', 'dialogue'];
 const untypedFiles = files
   .map((file) => file.slice(root.length + 1))
   .filter((path) => typedPackages.some((name) => path.startsWith('packages/' + name + '/src/')));

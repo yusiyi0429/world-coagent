@@ -87,7 +87,7 @@ Node 直接运行源码，`.ts` 由 Node 的类型擦除执行，不需要编译
 ## TypeScript
 
 - 新模块和被拆分、实质重写的模块写成 `.ts`；未触及的 `.mjs` 保持原样，不为转换而转换。
-- `packages/knowledge/src` 已全部是 `.ts`，`npm run check` 拦住其中新出现的 `.mjs`、`.js`。
+- `packages/knowledge/src` 与 `packages/dialogue/src` 已全部是 `.ts`，`npm run check` 拦住其中新出现的 `.mjs`、`.js`。
 - 只用可擦除的语法：不写 `enum`、`namespace`、参数属性和 `import =`。`tsconfig.json` 打开了 `erasableSyntaxOnly`，类型检查会拦住它们。
 - 相对导入写实际后缀，包括 `.ts`。`.mjs` 可以导入 `.ts`，因此可以逐个模块迁移。
 - 仅类型的导入写 `import type`（`verbatimModuleSyntax`）。
