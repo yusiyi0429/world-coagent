@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
-import { MeetingDocumentReader } from '../packages/knowledge/src/meeting-documents.mjs';
+import { MeetingDocumentReader } from '../packages/knowledge/src/meeting-documents.ts';
 import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
 import { buildStandingBrief } from '../packages/knowledge/src/standing-brief.mjs';
 
