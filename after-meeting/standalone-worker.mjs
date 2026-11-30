@@ -485,6 +485,7 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
             apiCode: r.apiCode ?? null,
             subtype: r.subtype ?? null,
             meetingId: r.meetingId || null,
+            metrics: r.metrics,
             url: r.status === 'published' ? r.url || null : undefined,
           }),
         );

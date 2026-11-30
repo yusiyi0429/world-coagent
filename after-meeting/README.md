@@ -16,6 +16,8 @@
 
 回流 `completed` 后，用会中读取 world 的只读身份（`MEETING_WORLD_READ_TOKEN`）按会中的读法再读一次：Task 的最新状态快照或未撤回的记录事件里出现这条事实的原值，`worldReturn.nextMeetingReadback` 记为 `readable`，否则 `not_readable`；没有只读身份或没有已完成的事实时为 `not_verified`。只在回流完成那一轮读一次，之后不重读。
 
+每场会在 watch 的 `payload.metrics` 记四个计数，并随每轮进度日志 `after_worker.progress` 输出：`itemsNoted`（纪要事项数）、`candidatesFormed`（回流候选数）、`factsPlaced`（回流 `completed` 数）、`handedToPerson`（`needs_person` 或 `needs_governance` 数）。纪要就绪时记前两项，每次回流结果落盘时四项一起更新。
+
 ## 本地验证
 
 需要 Node 24+；本目录源码只依赖 Node 内建模块。可运行：

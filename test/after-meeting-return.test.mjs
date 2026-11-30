@@ -329,6 +329,34 @@ test('the fact readback finds the value in the snapshot or a recorded event, nev
     false,
   );
 });
+test('each meeting records the four flywheel counts with its status', async () => {
+  const counts = (c) => c.runtime.status(c.meeting.id).payload.metrics;
+  await scenario({}, async (c) =>
+    assert.deepEqual(counts(c), { itemsNoted: 1, candidatesFormed: 1, factsPlaced: 1, handedToPerson: 0 }),
+  );
+  await scenario({ important: true }, async (c) =>
+    assert.deepEqual(counts(c), { itemsNoted: 1, candidatesFormed: 1, factsPlaced: 0, handedToPerson: 1 }),
+  );
+  await scenario({ unverified: true }, async (c) =>
+    assert.deepEqual(counts(c), { itemsNoted: 1, candidatesFormed: 1, factsPlaced: 0, handedToPerson: 0 }),
+  );
+  await scenario({ enableWorld: false }, async (c) =>
+    assert.deepEqual(counts(c), { itemsNoted: 1, candidatesFormed: 0, factsPlaced: 0, handedToPerson: 0 }),
+  );
+});
+test('a personal decision that later completes moves from handed to a person to placed', async () =>
+  scenario({ important: true }, async (c) => {
+    c.decide({
+      recorded: true,
+      readback: 'verified',
+      requires_governance_confirmation: false,
+      business_state: { pending_change: null },
+    });
+    const [update] = (await c.runtime.run({ maxPolls: 1 })).filter((row) => row?.metrics);
+    const expected = { itemsNoted: 1, candidatesFormed: 1, factsPlaced: 1, handedToPerson: 0 };
+    assert.deepEqual(update.metrics, expected);
+    assert.deepEqual(c.runtime.status(c.meeting.id).payload.metrics, expected);
+  }));
 test('source metadata gaps remain pending while the existing minutes workflow remains usable', async () =>
   scenario({ unverified: true }, async (c) => {
     const watch = c.runtime.status(c.meeting.id);

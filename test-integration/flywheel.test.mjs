@@ -176,6 +176,12 @@ test('a meeting statement about a granted Task returns to world and answers a la
   assert.equal(proof.import.status, 'completed');
   assert.equal(proof.task_verification?.readback, 'verified');
   assert.deepEqual(worldResult.nextMeetingReadback, { status: 'readable' });
+  assert.deepEqual(worker.status(meeting.id).payload.metrics, {
+    itemsNoted: 1,
+    candidatesFormed: 1,
+    factsPlaced: 1,
+    handedToPerson: 0,
+  });
 
   const events = (await getObjectEvents(read, taskId)).events ?? [];
   assert.ok(

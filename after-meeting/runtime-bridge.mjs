@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { runAfterMeetingStep } from './pipeline.mjs';
 import { makeWikiDraftPlan } from './wiki-draft-plan.mjs';
 import { publishWikiMinutes } from './wiki-publication.mjs';
-import { meetingReadback, returnReadyFacts, sourceReturnStatus } from './world-return-runtime.mjs';
+import { meetingMetrics, meetingReadback, returnReadyFacts, sourceReturnStatus } from './world-return-runtime.mjs';
 import { digest } from './queue.mjs';
 import { evidenceReference } from './feishu-source-adapter.mjs';
 import { sourceUploadFingerprint } from './official-minutes.mjs';
@@ -150,8 +150,15 @@ export function createAfterMeetingRuntime({
       const result = await advanceJob(job.key, packetAdapters(packet), signal);
       if (result.state === 'ready') {
         if (result.final?.minutes?.status !== 'draft_ready') throw fail('MINUTES_DRAFT_MISSING');
+        payload.metrics = meetingMetrics(queue.get(job.key), null);
         save(watch, 'draft_ready', payload);
-        return { status: 'draft_ready', jobKey: job.key, publicationEnabled: false, externalWrites: false };
+        return {
+          status: 'draft_ready',
+          jobKey: job.key,
+          publicationEnabled: false,
+          externalWrites: false,
+          metrics: payload.metrics,
+        };
       }
       if (result.state === 'blocked') {
         save(watch, 'blocked', payload, result.error);
@@ -328,10 +335,14 @@ export function createAfterMeetingRuntime({
               }
             : {}),
         };
+        w.payload.metrics = meetingMetrics(
+          queue.get(w.payload.worldUpdate?.jobKey || w.payload.jobKey),
+          w.payload.worldReturn,
+        );
         queue.db
           .prepare('UPDATE meeting_watches SET payload=? WHERE meeting_id=?')
           .run(JSON.stringify(w.payload), w.meeting_id);
-        return [...updates, { ...w.payload.worldReturn, meetingId: w.meeting_id }];
+        return [...updates, { ...w.payload.worldReturn, metrics: w.payload.metrics, meetingId: w.meeting_id }];
       };
       const readBack = async (outcome, jobKey) => ({
         ...outcome,

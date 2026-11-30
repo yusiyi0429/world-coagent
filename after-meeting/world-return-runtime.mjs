@@ -89,3 +89,15 @@ export async function meetingReadback(results, candidates, readFact, { signal } 
   }
   return { status: 'readable' };
 }
+
+// The four flywheel counts for one meeting: minutes items noted, world candidates formed, ordinary facts placed in
+// world, and items handed to a person.
+export function meetingMetrics(job, worldReturn) {
+  const results = worldReturn?.results || [];
+  return {
+    itemsNoted: (job?.payload.minutes?.draft.topics || []).reduce((count, topic) => count + topic.items.length, 0),
+    candidatesFormed: (job?.payload.worldCandidates || []).length,
+    factsPlaced: results.filter((result) => result.status === 'completed').length,
+    handedToPerson: results.filter((result) => ['needs_person', 'needs_governance'].includes(result.status)).length,
+  };
+}
