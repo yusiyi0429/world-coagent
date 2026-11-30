@@ -11,7 +11,7 @@ import {
   renderBrief,
   meetingQuestions,
   sourceLabel,
-} from '../packages/knowledge/src/standing-brief.mjs';
+} from '../packages/knowledge/src/standing-brief.ts';
 import { buildRagPack, buildBriefing, fromWorld } from '../packages/knowledge/src/briefing.mjs';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 
@@ -425,7 +425,7 @@ test('spoken names with spaces or other casing still match ontology names', asyn
 });
 
 test('charts get the full unit and Mission listing from the brief', async () => {
-  const { briefSource } = await import('../packages/knowledge/src/standing-brief.mjs');
+  const { briefSource } = await import('../packages/knowledge/src/standing-brief.ts');
   const brief = await buildStandingBrief({ world: fakeWorld(), topic: '复盘', budget: 300 });
   const src = briefSource(brief);
   assert.match(src.text, /Mission 共 3 个/);

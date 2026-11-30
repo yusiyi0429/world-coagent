@@ -10,7 +10,7 @@ import {
   silenceNote,
   responsibilityQuotes,
 } from '@nexus/knowledge/briefing.mjs';
-import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.mjs';
+import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.ts';
 import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';
 import { correctTerms } from '@nexus/knowledge/glossary.ts';

@@ -3,24 +3,114 @@
 // refreshed every minute from the latest discussion, and early when someone names an object that
 // is not in it yet. Every line carries its source object, version and snapshot time, so the fast mouth
 // can state ontology facts plainly and say where they come from.
+import type { ContentBlock, ObjectEvents, ObjectHeader, WorldObject } from '@nexus/world/read.ts';
 import { correctTerms } from './glossary.ts';
+import type { BriefEntry, ObjectRecord, RecordRow, Source, TranscriptEntry } from './types.ts';
+
+export type Snippet = { title: string; content: string };
+export type BriefWorld = {
+  ready: boolean;
+  list(signal?: AbortSignal): Promise<ObjectHeader[]>;
+  object(objectId: string, signal?: AbortSignal): Promise<WorldObject>;
+  events(objectId: string, signal?: AbortSignal): Promise<ObjectEvents>;
+  companySources(question: string, signal?: AbortSignal): Promise<Source[]>;
+};
+type BriefObject = WorldObject & { domain_id?: string };
+type Business = Partial<NonNullable<WorldObject['business']>>;
+type ReadObject = {
+  version: number;
+  at: number;
+  object: BriefObject | null;
+  recordsFailed?: boolean;
+  record?: RecordRow | null;
+  records?: RecordRow[];
+  type: string;
+  title: string;
+  failed?: boolean;
+  refreshFailed?: boolean;
+};
+export type IndexedObject = {
+  objectId: string;
+  type: string;
+  title: string;
+  version: number | undefined;
+  text: string;
+  snapshot: string;
+  snapshotAt: string | null;
+  records: RecordRow[];
+};
+export type DocumentBrief = {
+  sourceId: string;
+  documentId: string | null;
+  documentVersion: string | number | null;
+  contentDigest: string | null;
+  title: string;
+  status: string;
+  coverage: { readChars: number; truncated: boolean; selectedUnits: number; totalUnits: number };
+  excerpts: { quote: string; unitIndex: number }[];
+  text: string;
+};
+export type MeetingTurn = { id: string; text: string; who: string; at: number | string | null; conflict: boolean };
+type DiscussionKind = 'rejection' | 'question' | 'stated_decision' | 'proposal';
+type DiscussionItem = MeetingTurn & { kind: DiscussionKind; status: 'unverified' };
+export type DiscussionState = {
+  items: DiscussionItem[];
+  updatedAt: number;
+  omitted: number;
+  latestId: string | null;
+  latest: MeetingTurn | null;
+  signalId: string | null;
+};
+type MeetingQuestion = { who: string; text: string; at: number | null };
+type RankedEntry = BriefEntry & { score: number };
+export type StandingBrief = {
+  companyProgress: Source | null;
+  companyContext: Source[] | null;
+  index: IndexedObject[];
+  timeline: ObjectRecord[];
+  text: string;
+  refreshedAt: number;
+  documentBriefs: DocumentBrief[];
+  discussion: {
+    phase: 'discussion' | 'prior';
+    turns: number;
+    conflicts: number;
+    active: string[];
+    weights: Record<string, number>;
+  };
+  readFailures: string[];
+  entries: BriefEntry[];
+  all: BriefEntry[];
+  detailed: Set<string | undefined>;
+  objects: Map<string, ReadObject>;
+  catalog: ObjectHeader[];
+  mentioned: Set<string>;
+};
+type CompanyEvent = {
+  kind?: string;
+  readable_text?: string;
+  content?: { text?: string };
+  withdrawn_by?: unknown[];
+  corrected_by?: unknown[];
+  occurred_at?: string;
+};
 
 // "TOKEN Hub" in speech is "TokenHub" in the ontology: compare names without case, spaces or separators.
-const squash = (v) =>
+const squash = (v: unknown) =>
   String(v || '')
     .toLowerCase()
     .replace(/[\s·._\-/&]+/g, '');
-const named = (text, name) => {
+const named = (text: string, name: string) => {
   const n = squash(name);
   return n.length >= 3 && squash(text).includes(n);
 };
-const overlap = (a, b) => {
+const overlap = (a: Set<string>, b: Set<string>) => {
   let n = 0;
   for (const t of a) if (b.has(t)) n++;
   return n;
 };
-export function terms(value) {
-  const set = new Set(),
+export function terms(value: unknown) {
+  const set = new Set<string>(),
     text = String(value)
       .toLowerCase()
       // E&O, ENO, "E N O", "E 和 O" are one unit; single letters are not terms, so give them one shared term.
@@ -33,8 +123,8 @@ export function terms(value) {
   return set;
 }
 
-function chunks(text, size = 320) {
-  const out = [],
+function chunks(text: string, size = 320) {
+  const out: string[] = [],
     paragraphs = String(text)
       .split(/\n{1,}/)
       .map((p) => p.trim())
@@ -54,7 +144,7 @@ function chunks(text, size = 320) {
 }
 
 // Where a source came from, spoken plainly so the model can tell the user.
-export function sourceLabel(source) {
+export function sourceLabel(source: Source | null | undefined) {
   switch (source?.origin) {
     case 'curated_company_progress':
       return '人工提供公司进展';
@@ -77,9 +167,14 @@ export function sourceLabel(source) {
 }
 // Company data read from world-02, whether ontology content or a snapshot: counts as evidence for the guard.
 // Pick the most relevant paragraphs across sources within a character budget.
-export function selectSnippets(sources, question, { budget = 2200, perSource = 900 } = {}) {
+type Candidate = { index: number; source: Source; text: string; position: number; score: number };
+export function selectSnippets(
+  sources: Source[],
+  question: string,
+  { budget = 2200, perSource = 900 } = {},
+): Snippet[] {
   const query = terms(question),
-    candidates = [];
+    candidates: Candidate[] = [];
   sources.forEach((source, index) => {
     const titleScore = overlap(query, terms(source.title || ''));
     chunks(source.text || '').forEach((text, position) =>
@@ -93,9 +188,9 @@ export function selectSnippets(sources, question, { budget = 2200, perSource = 9
     );
   });
   candidates.sort((a, b) => b.score - a.score || a.index - b.index || a.position - b.position);
-  const used = new Map();
+  const used = new Map<number, number>();
   let total = 0;
-  const picked = [];
+  const picked: Candidate[] = [];
   for (const c of candidates) {
     if (c.score <= 0 && picked.length >= 2) break;
     const so = used.get(c.index) || 0;
@@ -104,7 +199,7 @@ export function selectSnippets(sources, question, { budget = 2200, perSource = 9
     total += c.text.length;
     picked.push(c);
   }
-  const grouped = new Map();
+  const grouped = new Map<number, { title: string; parts: string[] }>();
   for (const c of picked.sort((a, b) => a.index - b.index || a.position - b.position)) {
     const g = grouped.get(c.index) || {
       title: '【' + sourceLabel(c.source) + '】' + (c.source.title || '资料'),
@@ -117,28 +212,33 @@ export function selectSnippets(sources, question, { budget = 2200, perSource = 9
 }
 
 // Stretches with no transcript at all (10-27: both microphones were off for 33 minutes and Nexus did not know).
-const clip = (s, n) => {
+const clip = (s: unknown, n: number) => {
   const t = String(s || '')
     .replace(/\s+/g, ' ')
     .trim();
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 // Beijing time, spoken plainly: "10-19 20:34".
-export const stamp = (at) => {
-  const d = new Date(new Date(at).getTime() + 8 * 3600e3).toISOString();
+export const stamp = (at: string | number | null | undefined) => {
+  const d = new Date(new Date(at as string | number).getTime() + 8 * 3600e3).toISOString();
   return d.slice(5, 10) + ' ' + d.slice(11, 16);
 };
-const shortId = (id) => String(id || '').slice(0, 8);
+const shortId = (id: unknown) => String(id || '').slice(0, 8);
 const briefTypes = new Set(['Mission', 'PeriodGoal', 'ResponsibilityUnit']);
 // Responsibility units are either battlefields (customer/market value) or capability domains (internal capability).
-export const unitKind = (kind) => (kind === 'battlefield' ? '战场' : '能力域');
-const components = (b) => (b?.blocks || []).flatMap((x) => x.value?.components || x.components || []);
+export const unitKind = (kind: string | undefined) => (kind === 'battlefield' ? '战场' : '能力域');
+const components = (b: Business) =>
+  (b?.blocks || []).flatMap((x: ContentBlock) => x.value?.components || x.components || []);
 
 // Objects named in a text (title match), skipping the ones already known. Short or generic titles need
 // most of their terms to appear; "Agents" alone in a sentence does not pull in every Agents object.
-export function mentionedObjects(catalog, text, known = new Set()) {
+export function mentionedObjects(
+  catalog: ObjectHeader[],
+  text: string,
+  known: ReadonlySet<string | undefined> = new Set(),
+) {
   const said = terms(text),
-    found = [];
+    found: string[] = [];
   for (const item of catalog) {
     if (known.has(item.object_id) || !item.title) continue;
     const own = terms(item.title);
@@ -154,8 +254,18 @@ export function mentionedObjects(catalog, text, known = new Set()) {
 }
 
 // Who is responsible, current lifecycle, the intended outcome and the latest unconfirmed snapshot.
-export function entryFrom(object, { goalTitles = new Map(), units = new Map() } = {}) {
-  const b = object.business || {},
+type UnitName = { title: string; kind: string };
+export function entryFrom(
+  object: BriefObject,
+  {
+    goalTitles = new Map(),
+    units = new Map(),
+  }: {
+    goalTitles?: ReadonlyMap<string | undefined, string>;
+    units?: ReadonlyMap<string | undefined, UnitName>;
+  } = {},
+): BriefEntry {
+  const b: Business = object.business || {},
     snap = object.records?.latest_state;
   const owner = (object.identity?.responsible?.principals || [])
     .map((p) => p.display_name)
@@ -197,17 +307,17 @@ export function entryFrom(object, { goalTitles = new Map(), units = new Map() } 
 }
 
 // The newest recorded event of an object (kind event.recorded, not withdrawn), for the brief.
-export function latestRecord(ev) {
+export function latestRecord(ev: ObjectEvents | null | undefined): RecordRow | null {
   const list = (ev?.events || ev?.data?.events || [])
     .filter((e) => e.kind === 'event.recorded' && e.content?.text && !(e.withdrawn_by || []).length)
     .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)));
   const e = list[0];
   return e
-    ? { at: e.occurred_at, by: e.principal?.display_name || '', text: String(e.content.text).replace(/\s+/g, ' ') }
+    ? { at: e.occurred_at, by: e.principal?.display_name || '', text: String(e.content?.text).replace(/\s+/g, ' ') }
     : null;
 }
 // All recorded events of an object, newest first (kind event.recorded, not withdrawn).
-export function recordsOf(ev) {
+export function recordsOf(ev: ObjectEvents | null | undefined): RecordRow[] {
   return (ev?.events || ev?.data?.events || [])
     .filter((e) => e.kind === 'event.recorded' && e.content?.text && !(e.withdrawn_by || []).length)
     .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)))
@@ -215,26 +325,27 @@ export function recordsOf(ev) {
       ...(e.id || e.event_id ? { id: e.id || e.event_id } : {}),
       at: e.occurred_at,
       by: e.principal?.display_name || '',
-      text: String(e.content.text).replace(/\s+/g, ' '),
+      text: String(e.content?.text).replace(/\s+/g, ' '),
     }));
 }
 // Everything read for the brief, searchable by content (not only titles), and one company-wide timeline.
-export function indexOf(objects) {
-  const index = [],
-    timeline = [];
+export function indexOf(objects: Map<string, ReadObject>) {
+  const index: IndexedObject[] = [],
+    timeline: ObjectRecord[] = [];
   for (const [id, o] of objects) {
     if (!o.object) continue;
-    const b = o.object?.business || {},
+    const b: Business = o.object?.business || {},
       snap = o.object?.records?.latest_state;
-    const texts = [];
-    const walk = (blocks) => {
+    const texts: string[] = [];
+    const walk = (blocks: ContentBlock[] | undefined) => {
       for (const x of blocks || []) {
-        if (x.text || x.value?.text) texts.push(x.text || x.value.text);
+        const text = x.text || x.value?.text;
+        if (text) texts.push(text);
         for (const c of x.components || x.value?.components || []) if (c.text) texts.push(c.text);
       }
     };
     walk(b.blocks);
-    const snapTexts = [];
+    const snapTexts: string[] = [];
     const before = texts.length;
     walk(snap?.blocks);
     snapTexts.push(...texts.splice(before));
@@ -257,7 +368,7 @@ export function indexOf(objects) {
 }
 // One spoken-ready line per object, with where it comes from.
 // A battlefield or capability domain: its DRI and this month's goal (or that none is recorded).
-function unitLine(u, { ids = true } = {}) {
+function unitLine(u: BriefEntry, { ids = true } = {}) {
   const parts = [unitKind(u.unitKind) + '「' + clip(u.title, 30) + '」', u.owner ? 'DRI ' + u.owner : 'DRI 本体未写'];
   parts.push(
     u.goal
@@ -278,7 +389,7 @@ function unitLine(u, { ids = true } = {}) {
 }
 // ids:false (the persona copy) keeps only the snapshot time: the voice never reads object ids, and the
 // per-answer pack and events still carry them in full.
-export function entryLine(e, { progressChars = 160, outcomeChars = 70, ids = true } = {}) {
+export function entryLine(e: BriefEntry, { progressChars = 160, outcomeChars = 70, ids = true } = {}) {
   if (e.type === 'ResponsibilityUnit') return unitLine(e, { ids });
   const kind =
     e.type === 'Mission'
@@ -320,7 +431,7 @@ export function entryLine(e, { progressChars = 160, outcomeChars = 70, ids = tru
 // Rank by the meeting's focus: topic/documents/discussion terms, participants who own the object,
 // and objects named in the recent discussion.
 export function rankEntries(
-  entries,
+  entries: BriefEntry[],
   {
     focus = '',
     prior = '',
@@ -328,8 +439,15 @@ export function rankEntries(
     mentioned = new Set(),
     mentionedDomains = new Set(),
     mentionWeights = null,
+  }: {
+    focus?: string;
+    prior?: string;
+    participants?: string[];
+    mentioned?: ReadonlySet<string | undefined>;
+    mentionedDomains?: ReadonlySet<string | undefined>;
+    mentionWeights?: ReadonlyMap<string | undefined, number> | null;
   } = {},
-) {
+): RankedEntry[] {
   const q = terms(focus),
     people = new Set(participants.filter(Boolean));
   return entries
@@ -349,9 +467,9 @@ export function rankEntries(
 
 // Extractive document summaries: complete source units, not generated conclusions.
 // Scan the whole bounded pre-read body, then select again as the meeting focus changes.
-export function documentBriefs(documents = [], { focus = '', budget = 700 } = {}) {
+export function documentBriefs(documents: Source[] = [], { focus = '', budget = 700 } = {}) {
   const query = terms(focus),
-    out = [];
+    out: DocumentBrief[] = [];
   let remaining = budget;
   for (const doc of documents.slice(0, 6)) {
     const sourceId = doc.id || '',
@@ -383,7 +501,7 @@ export function documentBriefs(documents = [], { focus = '', budget = 700 } = {}
         (u) => u.quote.length <= 240 && !(doc.truncated && u.i === units.length - 1 && !/[。！？!?]$/u.test(u.quote)),
       )
       .sort((a, b) => b.score - a.score || a.i - b.i);
-    const excerpts = [];
+    const excerpts: { quote: string; i: number }[] = [];
     let used = 0;
     if (available)
       for (const unit of ranked) {
@@ -432,12 +550,12 @@ export function documentBriefs(documents = [], { focus = '', budget = 700 } = {}
   }
   return out;
 }
-export function documentBriefLines(briefs = []) {
+export function documentBriefLines(briefs: DocumentBrief[] = []) {
   return briefs.length
     ? ['本场关联文档摘要（BOT已读正文的原句摘录；不是会上决定，未摘录不代表原文没有）：', ...briefs.map((d) => d.text)]
     : [];
 }
-export function selectDocumentBriefs(brief, question, { budget = 900 } = {}) {
+export function selectDocumentBriefs(brief: StandingBrief | null | undefined, question: string, { budget = 900 } = {}) {
   const docs = brief?.documentBriefs || [];
   if (!docs.length) return [];
   const broad = /小抄|简报|会前准备|关联文档|准备了什么|读了什么|读到什么/u.test(question),
@@ -446,7 +564,7 @@ export function selectDocumentBriefs(brief, question, { budget = 900 } = {}) {
     .map((d) => ({ d, score: overlap(q, terms(d.title + ' ' + d.excerpts.map((e) => e.quote).join(' '))) }))
     .filter((x) => broad || x.score >= 2)
     .sort((a, b) => b.score - a.score);
-  const lines = [];
+  const lines: string[] = [];
   let used = 0;
   for (const { d } of candidates) {
     if (used + d.text.length > budget) continue;
@@ -475,6 +593,18 @@ export function renderBrief({
   companyProgress = null,
   companyContext = null,
   focus = '',
+}: {
+  units?: BriefEntry[];
+  goals?: BriefEntry[];
+  missions?: BriefEntry[];
+  discussion?: string[];
+  documents?: DocumentBrief[];
+  refreshedAt: number;
+  budget?: number;
+  detailed?: number;
+  companyProgress?: Source | null;
+  companyContext?: Source[] | null;
+  focus?: string;
 }) {
   const head =
     '常驻简报（world-02，' +
@@ -494,7 +624,9 @@ export function renderBrief({
     ...units.filter((u) => u.unitKind === 'battlefield'),
     ...units.filter((u) => u.unitKind !== 'battlefield'),
   ];
-  const company = companyContext ? companyContextLines(companyContext, { budget: 600 }) : { lines: [], sources: [] };
+  const company = companyContext
+    ? companyContextLines(companyContext, { budget: 600 })
+    : { lines: [], sources: [] as Source[] };
   const progressLines =
     !companyContext && companyProgress
       ? [
@@ -517,8 +649,8 @@ export function renderBrief({
     ...(goalLines.length ? ['本月目标：', ...goalLines] : []),
     '本月 Mission（按与本场相关程度排序）：',
   ];
-  const lines = [],
-    included = [];
+  const lines: string[] = [],
+    included: (string | undefined)[] = [];
   let used = top.join('\n').length;
   for (const m of missions) {
     const line = entryLine(m, { progressChars: 0, outcomeChars: 0, ids: false });
@@ -543,14 +675,15 @@ export function renderBrief({
 }
 
 const MODEL_RECORD_CHARS = 600;
-function companyContextLines(sources, { budget }) {
+function companyContextLines(sources: Source[], { budget }: { budget: number }) {
   const header =
     '本体公司上下文（world 公司范围；各对象最近一条进展记录，负责人或其 Agent 记的，未确认，引用时叫记录，不叫本体结论）：';
-  const lines = [],
-    included = [];
+  const lines: string[] = [],
+    included: Source[] = [];
   let used = header.length;
   for (const source of sources) {
-    const record = (JSON.parse(source.text).events || [])
+    const material: { events?: CompanyEvent[] } = JSON.parse(source.text as string);
+    const record = (material.events || [])
       .filter(
         (e) =>
           e.kind === 'event.recorded' &&
@@ -566,7 +699,7 @@ function companyContextLines(sources, { budget }) {
       '（' +
       String(record.occurred_at).slice(5, 10) +
       '）：' +
-      clip(record.readable_text || record.content.text, 160);
+      clip(record.readable_text || record.content?.text, 160);
     if (used + line.length + 1 > budget) continue;
     lines.push(line);
     included.push({
@@ -576,7 +709,7 @@ function companyContextLines(sources, { budget }) {
         '（' +
         String(record.occurred_at).slice(0, 10) +
         '，负责人或其 Agent 记的进展，未确认）：' +
-        clip(record.readable_text || record.content.text, MODEL_RECORD_CHARS),
+        clip(record.readable_text || record.content?.text, MODEL_RECORD_CHARS),
     });
     used += line.length + 1;
   }
@@ -586,12 +719,13 @@ function companyContextLines(sources, { budget }) {
 const COMPANY_QUESTION = '公司整体进展';
 const UNSUPPORTED_STATUSES = [404, 405, 501];
 
-async function readCompanyContext(world, question, signal) {
+async function readCompanyContext(world: BriefWorld, question: string, signal: AbortSignal | undefined) {
   if (!world.ready) return null;
   try {
     return await world.companySources(question, signal);
   } catch (error) {
-    if (!UNSUPPORTED_STATUSES.includes(error?.status)) throw error;
+    const status = (error as { status?: unknown } | null | undefined)?.status;
+    if (typeof status !== 'number' || !UNSUPPORTED_STATUSES.includes(status)) throw error;
     return [];
   }
 }
@@ -602,9 +736,9 @@ const asked =
   /[？?]\s*$|[吗呢么嘛][。！!，,]?\s*$|(怎么|为什么|为啥|是不是|能不能|有没有|多少|哪个|哪些|哪里|谁|什么时候|几号|进展到|卡在)/;
 // Exact, final human turns only. Never feed Nexus's own answer back as new evidence.
 // The session normally resolves revisions; handle them here too for offline prefix evaluation.
-export function meetingTurns(entries = [], { max = 32, budget = 6000 } = {}) {
+export function meetingTurns(entries: TranscriptEntry[] = [], { max = 32, budget = 6000 } = {}): MeetingTurn[] {
   const replaced = new Set(entries.map((e) => (e.payload || e).revisionOf).filter(Boolean)),
-    out = [];
+    out: MeetingTurn[] = [];
   let used = 0;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i],
@@ -648,7 +782,7 @@ export function meetingTurns(entries = [], { max = 32, budget = 6000 } = {}) {
 }
 // A bounded, source-linked ledger, not model-written minutes or formal decisions.
 // Keep earlier questions across the recent-dialogue window; never infer consensus or resolution.
-const discussionKind = (text) =>
+const discussionKind = (text: string): DiscussionKind | null =>
   /先不|暂不|不同意|否决|不能|不要|不应该/u.test(text)
     ? 'rejection'
     : /[?？]|为什么|怎么|如何|是否|谁负责|多少|什么时候/u.test(text)
@@ -658,7 +792,11 @@ const discussionKind = (text) =>
         : /建议|可以考虑|我觉得|不如|应该/u.test(text)
           ? 'proposal'
           : null;
-export function updateDiscussionState(previous, entries, { now = Date.now(), maxItems = 96 } = {}) {
+export function updateDiscussionState(
+  previous: DiscussionState | null | undefined,
+  entries: TranscriptEntry[],
+  { now = Date.now(), maxItems = 96 } = {},
+): DiscussionState {
   const safe = meetingTurns(entries, { max: entries.length, budget: Infinity }).filter(
     (t) => !t.conflict && (!Number.isFinite(Number(t.at)) || Number(t.at) <= now),
   );
@@ -668,7 +806,7 @@ export function updateDiscussionState(previous, entries, { now = Date.now(), max
   for (const t of turns) {
     if (t.text.length > 500) continue; // Do not turn a clipped condition into a whole quote.
     const kind = discussionKind(t.text);
-    if (kind) items.set(t.id, { ...t, kind, status: 'unverified' });
+    if (kind) items.set(t.id, { ...t, kind, status: 'unverified' as const });
   }
   const all = [...items.values()],
     other = all
@@ -685,12 +823,12 @@ export function updateDiscussionState(previous, entries, { now = Date.now(), max
     updatedAt: now,
     omitted: Math.max(all.length - kept.length, previous?.omitted || 0),
     latestId: latest?.id || null,
-    latest: latest?.text?.length <= 300 ? latest : null,
+    latest: latest && latest.text.length <= 300 ? latest : null,
     signalId: signal?.id || null,
   };
 }
-export function formatDiscussionState(state, { budget = 2400 } = {}) {
-  const labels = {
+export function formatDiscussionState(state: DiscussionState | null | undefined, { budget = 2400 } = {}) {
+  const labels: Record<DiscussionKind, string> = {
     question: '提过的问题（是否解决待核对）',
     proposal: '建议',
     rejection: '否定或限制',
@@ -714,19 +852,23 @@ export function formatDiscussionState(state, { budget = 2400 } = {}) {
   return text + '\n未展示条目：' + (items.length - used + (state?.omitted || 0)) + '；没有回应记录不代表会上从未回应。';
 }
 // A decaying relevance score, not a Bayesian posterior or a truth probability.
-export function discussionWeights(catalog, turns, { now = Date.now(), halfLifeMs = 180000 } = {}) {
-  const weights = new Map();
+export function discussionWeights(
+  catalog: ObjectHeader[],
+  turns: MeetingTurn[],
+  { now = Date.now(), halfLifeMs = 180000 } = {},
+) {
+  const weights = new Map<string, number>();
   turns.forEach((t, i) => {
     if (t.conflict) return;
-    const at = typeof t.at === 'number' ? t.at : Date.parse(t.at),
+    const at = typeof t.at === 'number' ? t.at : Date.parse(String(t.at)),
       age = Number.isFinite(at) && at > 1e12 ? Math.max(0, now - at) : (turns.length - 1 - i) * 15000;
     const boost = 10 * Math.pow(0.5, age / halfLifeMs);
     for (const id of mentionedObjects(catalog, t.text)) weights.set(id, (weights.get(id) || 0) + boost);
   });
   return weights;
 }
-export function meetingQuestions(entries = [], { max = 5, minChars = 6, maxChars = 60 } = {}) {
-  const out = [];
+export function meetingQuestions(entries: TranscriptEntry[] = [], { max = 5, minChars = 6, maxChars = 60 } = {}) {
+  const out: MeetingQuestion[] = [];
   for (const p of meetingTurns(entries, { max: 100, budget: 15000 }).reverse()) {
     if (p.conflict) continue;
     const text = p.text;
@@ -735,7 +877,7 @@ export function meetingQuestions(entries = [], { max = 5, minChars = 6, maxChars
     out.unshift({
       who: p.who || '',
       text: clip(text, maxChars),
-      at: Number.isFinite(p.at) && p.at > 1e12 ? p.at : null,
+      at: typeof p.at === 'number' && Number.isFinite(p.at) && p.at > 1e12 ? p.at : null,
     });
     if (out.length >= max) break;
   }
@@ -747,9 +889,15 @@ export function discussionLines({
   questions = [],
   turns = [],
   budget = 420,
+}: {
+  mentioned?: ReadonlySet<string>;
+  catalog?: ObjectHeader[];
+  questions?: MeetingQuestion[];
+  turns?: MeetingTurn[];
+  budget?: number;
 } = {}) {
   if (!mentioned.size && !questions.length && !turns.length) return [];
-  const kind = (t) => (t === 'ResponsibilityUnit' ? '战场' : t === 'PeriodGoal' ? '目标' : t);
+  const kind = (t: string) => (t === 'ResponsibilityUnit' ? '战场' : t === 'PeriodGoal' ? '目标' : t);
   const topics = catalog
     .filter((i) => mentioned.has(i.object_id))
     .map((i) => kind(i.object_type) + '「' + clip(i.title, 26) + '」');
@@ -793,7 +941,20 @@ export async function buildStandingBrief({
   objectTtlMs = 60000,
   signal,
   companyProgress = null,
-} = {}) {
+}: {
+  world: BriefWorld;
+  topic?: string;
+  participants?: string[];
+  documents?: Source[];
+  transcript?: string;
+  entries?: TranscriptEntry[];
+  previous?: StandingBrief | null;
+  clock?: () => number;
+  budget?: number;
+  objectTtlMs?: number;
+  signal?: AbortSignal;
+  companyProgress?: Source | null;
+}): Promise<StandingBrief> {
   const companyQuestion =
     String(transcript || topic)
       .slice(-2000)
@@ -806,8 +967,8 @@ export async function buildStandingBrief({
     missionsRaw = catalog.filter((i) => i.object_type === 'Mission').slice(0, 24);
   const unitsRaw = catalog.filter((i) => i.object_type === 'ResponsibilityUnit').slice(0, 20);
   const goalTitles = new Map(goalsRaw.map((i) => [i.object_id, i.title]));
-  const cache = previous?.objects || new Map(),
-    objects = new Map();
+  const cache = previous?.objects || new Map<string, ReadObject>(),
+    objects = new Map<string, ReadObject>();
   // Every object in the catalog is read with its records, not only Missions and units (10-26: "所有东西都要读");
   // the brief text still lists units and Missions, the rest feeds the index and the timeline below.
   const othersRaw = catalog.filter((i) => !['Mission', 'ResponsibilityUnit'].includes(i.object_type)).slice(0, 80);
@@ -820,7 +981,7 @@ export async function buildStandingBrief({
       }
       // The object and its recorded events (daily progress and facts written into the ontology; 10-26: read it all).
       try {
-        const [o, ev] = await Promise.all([
+        const [o, ev]: [WorldObject, ObjectEvents & { readFailed?: boolean }] = await Promise.all([
           world.object(item.object_id, signal),
           world.events(item.object_id, signal).catch(() => ({ readFailed: true })),
         ]);
@@ -836,7 +997,7 @@ export async function buildStandingBrief({
         });
       } catch (error) {
         // A failed read is remembered for the same time, so one unreadable object is not re-read on every refresh.
-        if (error?.name === 'AbortError') throw error;
+        if ((error as { name?: unknown } | null | undefined)?.name === 'AbortError') throw error;
         objects.set(
           item.object_id,
           old
@@ -880,11 +1041,12 @@ export async function buildStandingBrief({
     };
   });
   const unitNames = new Map(unitInfo.map((u) => [u.domainId, { title: u.title, kind: u.unitKind }]));
-  const missions = missionsRaw.map((item) =>
-    objects.get(item.object_id)?.object
+  const missions = missionsRaw.map((item): BriefEntry => {
+    const read = objects.get(item.object_id);
+    return read?.object
       ? {
-          ...entryFrom(objects.get(item.object_id).object, { goalTitles, units: unitNames }),
-          record: objects.get(item.object_id).record || null,
+          ...entryFrom(read.object, { goalTitles, units: unitNames }),
+          record: read.record || null,
         }
       : {
           objectId: item.object_id,
@@ -901,24 +1063,26 @@ export async function buildStandingBrief({
           progress: '',
           progressAt: null,
           snapshotId: null,
-        },
-  );
+        };
+  });
   const goals = goalsRaw
     .filter((i) => !unitInfo.some((u) => u.domainId === i.domain_id))
-    .map((i) => ({
-      objectId: i.object_id,
-      type: 'PeriodGoal',
-      title: i.title,
-      version: i.version,
-      status: i.lifecycle?.display_name || '',
-      unit: '',
-      owner: '',
-      goal: '',
-      outcome: '',
-      progress: '',
-      progressAt: null,
-      snapshotId: null,
-    }));
+    .map(
+      (i): BriefEntry => ({
+        objectId: i.object_id,
+        type: 'PeriodGoal',
+        title: i.title,
+        version: i.version,
+        status: i.lifecycle?.display_name || '',
+        unit: '',
+        owner: '',
+        goal: '',
+        outcome: '',
+        progress: '',
+        progressAt: null,
+        snapshotId: null,
+      }),
+    );
   const named = catalog.filter((i) => briefTypes.has(i.object_type));
   // History remains available, but does not keep a permanent relevance boost.
   const turns = meetingTurns(entries),
@@ -949,7 +1113,7 @@ export async function buildStandingBrief({
   // give those old words the same current-focus weight as a fresh statement.
   const recent = turns
     .filter((t) => {
-      const at = typeof t.at === 'number' ? t.at : Date.parse(t.at);
+      const at = typeof t.at === 'number' ? t.at : Date.parse(String(t.at));
       return !Number.isFinite(at) || at <= 1e12 || clock() - at <= 300000;
     })
     .slice(-6);
@@ -990,7 +1154,7 @@ export async function buildStandingBrief({
     refreshedAt,
     documentBriefs: docBriefs,
     discussion: {
-      phase: turns.length ? 'discussion' : 'prior',
+      phase: turns.length ? ('discussion' as const) : ('prior' as const),
       turns: turns.length,
       conflicts: turns.filter((t) => t.conflict).length,
       active: [...active],
@@ -1007,7 +1171,7 @@ export async function buildStandingBrief({
 }
 
 // Someone named a battlefield, goal or Mission the brief does not cover in detail yet: refresh early.
-export function needsEarlyRefresh(brief, transcript) {
+export function needsEarlyRefresh(brief: StandingBrief | null | undefined, transcript: string) {
   if (!brief?.catalog) return [];
   const known = new Set([...brief.mentioned, ...brief.detailed]);
   return mentionedObjects(brief.catalog, transcript, known);
@@ -1016,7 +1180,11 @@ export function needsEarlyRefresh(brief, transcript) {
 const broadQuestion =
   /公司|本月|这个月|十月|10\s*月|最重要|重点|所有|全部|每个|每件|各个|哪些|战场|能力域|domain|battlefield|负责人|谁负责|DRI|整体|进展/i;
 // The few brief lines that bear on this question, for the per-answer knowledge pack.
-export function selectBriefEntries(brief, question, { budget = 1000, max = 3 } = {}) {
+export function selectBriefEntries(
+  brief: StandingBrief | null | undefined,
+  question: string,
+  { budget = 1000, max = 3 } = {},
+) {
   if (!brief?.entries?.length) return [];
   const q = terms(question);
   const scored = brief.entries
@@ -1034,7 +1202,7 @@ export function selectBriefEntries(brief, question, { budget = 1000, max = 3 } =
   // A company-wide question ("这个月最重要的事""每个战场谁负责") matches no single object: give the unit overview.
   if (!scored.length && broadQuestion.test(question)) {
     const units = brief.entries.filter((e) => e.type === 'ResponsibilityUnit'),
-      out = [];
+      out: string[] = [];
     let used = 0;
     for (const u of [
       ...units.filter((u) => u.unitKind === 'battlefield'),
@@ -1047,7 +1215,7 @@ export function selectBriefEntries(brief, question, { budget = 1000, max = 3 } =
     }
     return out;
   }
-  const out = [];
+  const out: string[] = [];
   let used = 0;
   for (const { e } of scored) {
     const line = entryLine(e, { progressChars: 260, outcomeChars: 90 });
@@ -1059,12 +1227,12 @@ export function selectBriefEntries(brief, question, { budget = 1000, max = 3 } =
 }
 
 // Seconds since the brief was last refreshed (null before the first one).
-export const briefAgeSec = (brief, now = Date.now()) =>
+export const briefAgeSec = (brief: StandingBrief | null | undefined, now = Date.now()) =>
   brief?.refreshedAt ? Math.max(0, Math.round((now - brief.refreshedAt) / 1000)) : null;
 
 // Every unit and every Mission of the month as one source, for tables and charts drawn from the brief
 // ("各战场有几个 Mission"): the persona copy may leave Missions out for length, this never does.
-export function briefSource(brief) {
+export function briefSource(brief: StandingBrief | null | undefined): Source | null {
   if (!brief?.all?.length) return null;
   const lines = brief.all.map((e) => entryLine(e, { progressChars: e.type === 'Mission' ? 80 : 0, outcomeChars: 0 }));
   return {
@@ -1083,7 +1251,11 @@ export function briefSource(brief) {
 
 // Retrieval by content over everything the brief read (10-26: a question that does not use an object's title
 // still reaches it through its text, snapshot and records). Returns sources like the ontology search does.
-export function searchIndex(brief, question, { exclude = new Set(), max = 3, records = 8 } = {}) {
+export function searchIndex(
+  brief: StandingBrief | null | undefined,
+  question: string,
+  { exclude = new Set(), max = 3, records = 8 }: { exclude?: ReadonlySet<string>; max?: number; records?: number } = {},
+): Source[] {
   if (!brief?.index?.length) return [];
   const q = terms(question);
   if (!q.size) return [];
@@ -1129,7 +1301,10 @@ export function searchIndex(brief, question, { exclude = new Set(), max = 3, rec
     }));
 }
 // "全公司最近发生了什么": the newest records across every object, in time order.
-export function timelineSource(brief, { max = 20, question = '', now = Date.now() } = {}) {
+export function timelineSource(
+  brief: StandingBrief | null | undefined,
+  { max = 20, question = '', now = Date.now() } = {},
+): Source | null {
   if (!brief?.timeline?.length) return null;
   const selected = selectRecordRows(brief.timeline, question, { now }),
     records = (selected ? selected.rows : brief.timeline).slice(0, max);
@@ -1150,7 +1325,7 @@ export function timelineSource(brief, { max = 20, question = '', now = Date.now(
 
 // Person/date filtering happens before the top-N cutoff. Absence in this
 // locally read set never proves that a person did not write anything that day.
-export function selectRecordRows(records, question, { now = Date.now() } = {}) {
+export function selectRecordRows(records: ObjectRecord[], question: string, { now = Date.now() } = {}) {
   const q = String(question || '');
   if (!/记录|进展|代录|写入|写进|入库/.test(q)) return null;
   const names = [
@@ -1167,7 +1342,7 @@ export function selectRecordRows(records, question, { now = Date.now() } = {}) {
   ];
   const normalized = correctTerms(q, names).text,
     people = names.filter((n) => normalized.includes(n));
-  let day = null;
+  let day: string | null = null;
   const relative = q.includes('前天') ? -2 : q.includes('昨天') ? -1 : q.includes('今天') ? 0 : null;
   if (relative != null) day = new Date(now + 8 * 3600e3 + relative * 86400e3).toISOString().slice(0, 10);
   else {
@@ -1175,13 +1350,13 @@ export function selectRecordRows(records, question, { now = Date.now() } = {}) {
     if (date) day = `${date[1]}-${date[2].padStart(2, '0')}-${date[3].padStart(2, '0')}`;
   }
   if (!people.length && !day) return null;
-  const dayOf = (at) => {
+  const dayOf = (at: string) => {
     const d = new Date(at);
     return Number.isNaN(d.getTime())
       ? String(at).slice(0, 10)
       : new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10);
   };
-  const aboutPerson = (r, n) =>
+  const aboutPerson = (r: ObjectRecord, n: string) =>
     String(r.by || '').includes(n) ||
     String(r.text || '').includes('按' + n + '的书面要求') ||
     String(r.text || '').includes('待' + n + '本人复核') ||

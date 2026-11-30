@@ -13,7 +13,7 @@ import {
   terms,
   sourceLabel,
   selectSnippets,
-} from './standing-brief.mjs';
+} from './standing-brief.ts';
 
 const overlap = (a, b) => {
   let n = 0;

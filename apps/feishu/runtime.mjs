@@ -52,7 +52,7 @@ import {
   updateDiscussionState,
   formatDiscussionState,
   selectSnippets,
-} from '@nexus/knowledge/standing-brief.mjs';
+} from '@nexus/knowledge/standing-brief.ts';
 import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/knowledge/hotwords.ts';
 import { correctTerms, expandQuery } from '@nexus/knowledge/glossary.ts';
 import { validateMeetingInput } from '@nexus/knowledge/input-scope.mjs';

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 import { fromWorld, activeAnticipated, formatAnticipated } from '@nexus/knowledge/briefing.mjs';
-import { sourceLabel } from '@nexus/knowledge/standing-brief.mjs';
+import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
 const hash = (text) => createHash('sha256').update(String(text)).digest('hex');
 
 // 每个块保留材料身份；这里只装配原有合法输入，控制只能减少输入或替换本场简报。

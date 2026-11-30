@@ -8,7 +8,7 @@ import { getObject, getObjectEvents } from '../packages/world/src/read.ts';
 import { getSourceConnection } from '../packages/world/src/sources.ts';
 import { WorldReader } from '../packages/session/src/world.mjs';
 import { readinessDecision } from '../packages/dialogue/src/fast-readiness.mjs';
-import { buildStandingBrief } from '../packages/knowledge/src/standing-brief.mjs';
+import { buildStandingBrief } from '../packages/knowledge/src/standing-brief.ts';
 import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';

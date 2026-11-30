@@ -1,12 +1,14 @@
 import { type FailureModel, requestWorld, type WorldClient, WorldError } from './client.ts';
 
+export type Lifecycle = { display_name?: string };
+
 export type ObjectHeader = {
   object_id: string;
   object_type: string;
   version: number;
   revision_id: string;
   title: string;
-  lifecycle?: unknown;
+  lifecycle?: Lifecycle;
   contract_version?: string;
   domain_id?: string;
 };
@@ -15,21 +17,26 @@ export type ObjectPage = { items: ObjectHeader[]; next_cursor?: string | null };
 
 export type ObjectQuery = { type: string; limit: number; period?: string | undefined; cursor?: string | null };
 
+export type BlockComponent = { id: string; type?: string; text?: string; attributes?: { entries?: { at?: string }[] } };
+
 export type ContentBlock = {
   id: string;
   display_name?: string;
   text?: string;
   type?: string;
-  components?: { id: string; type?: string; text?: string }[];
-  value?: { text?: string; components?: { id: string; text?: string }[] };
+  components?: BlockComponent[];
+  value?: { text?: string; components?: BlockComponent[] };
 };
 
 export type WorldObject = {
   business?: {
     object_id: string;
+    object_type?: string;
+    domain_id?: string;
     version: number;
     revision_id: string;
     title: string;
+    attributes?: { unit_kind?: string };
     candidate?: boolean;
     formal?: unknown;
     plan_confirmation?: unknown;
@@ -40,12 +47,13 @@ export type WorldObject = {
   identity?: { responsible?: { principals?: { display_name?: string }[] } };
   protocol?: { contract_version?: string; record_origin?: string };
   records?: {
-    lifecycle?: unknown;
-    latest_state?: { object_id?: string; version?: number; blocks?: ContentBlock[] };
+    lifecycle?: Lifecycle;
+    latest_state?: { object_id?: string; version?: number; as_of?: string; blocks?: ContentBlock[] };
   };
 };
 
 export type WorldEvent = {
+  id?: string;
   event_id: string;
   kind: string;
   occurred_at: string;

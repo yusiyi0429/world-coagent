@@ -1,4 +1,4 @@
-import { documentBriefs } from '../packages/knowledge/src/standing-brief.mjs';
+import { documentBriefs } from '../packages/knowledge/src/standing-brief.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.ts';
