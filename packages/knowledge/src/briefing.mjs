@@ -121,7 +121,7 @@ function missionFacts(sources, question) {
       : query.includes(name);
   });
   const company = /全公司|公司|所有|全部/u.test(question) && !scopes.length;
-  const period = digest.period || '本月';
+  const period = source.period || '本月';
   if (!scopes.length && !company)
     return {
       title: '【' + period + ' Mission 核对】',

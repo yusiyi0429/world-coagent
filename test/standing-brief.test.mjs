@@ -454,3 +454,20 @@ test('live snapshot snippets are labeled as snapshots, still count as company ev
     /快照是负责人记的进展，未确认：就叫快照，不说成"本体里显示"/,
   );
 });
+
+test('a Mission count question is checked against the digest of its own period', () => {
+  const digest = {
+    id: 'mission-digest:1',
+    origin: 'world_context',
+    classification: 'object_header',
+    title: '2026-10 Mission 清单（公司本体）',
+    period: '2026-10',
+    complete: true,
+    missionRows: [{ title: '本体检索', owner: '林知远', status: '进行中', goal: 'E&O 10 月目标：检索可用' }],
+    text: '- 本体检索｜负责人：林知远｜状态：进行中｜服务目标：E&O 10 月目标：检索可用',
+  };
+  const pack = buildRagPack({ question: 'E&O 有哪些 Mission？', sources: [digest] });
+  const facts = pack.find((item) => item.title.endsWith('Mission 核对】'));
+  assert.equal(facts.title, '【2026-10 Mission 核对】');
+  assert.match(facts.content, /范围：2026-10E&O。共 1 条/);
+});
