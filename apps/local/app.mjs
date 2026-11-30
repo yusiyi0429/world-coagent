@@ -15,7 +15,7 @@ import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from
 import { validateLiveConfig, worldOrigin } from '@nexus/config/env.mjs';
 import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
-import { fromWorld } from '@nexus/knowledge/briefing.mjs';
+import { fromWorld } from '@nexus/knowledge/briefing.ts';
 import { TextDialog } from './text-dialog.mjs';
 import { createMockServices } from './mock-services.mjs';
 import { BrowserPlayer } from './browser-player.mjs';

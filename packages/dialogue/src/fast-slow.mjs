@@ -9,7 +9,7 @@ import {
   preferCaptions,
   silenceNote,
   responsibilityQuotes,
-} from '@nexus/knowledge/briefing.mjs';
+} from '@nexus/knowledge/briefing.ts';
 import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.ts';
 import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';

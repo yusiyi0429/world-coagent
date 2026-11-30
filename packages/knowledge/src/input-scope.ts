@@ -1,4 +1,8 @@
-import { fromWorld } from './briefing.mjs';
+import { fromWorld } from './briefing.ts';
+import type { Source } from './types.ts';
+
+type MeetingScope = { instanceId?: string; meetingId?: string; contextId?: string; audienceVersion?: number | string };
+type ObjectVersion = number | string | null | undefined;
 
 export function validateMeetingInput({
   scope,
@@ -10,6 +14,16 @@ export function validateMeetingInput({
   documentCurrent = () => false,
   progressCurrent = () => false,
   worldAvailable = true,
+}: {
+  scope: MeetingScope | null | undefined;
+  current: MeetingScope;
+  sources: Source[];
+  companyAllowed: boolean;
+  readFailures?: string[];
+  objectVersion: (objectId: string) => ObjectVersion;
+  documentCurrent?: (source: Source) => boolean;
+  progressCurrent?: (source: Source) => boolean;
+  worldAvailable?: boolean;
 }) {
   if (
     !scope ||

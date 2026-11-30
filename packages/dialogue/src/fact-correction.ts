@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { preferCaptions, recentTranscriptText, silenceNote } from '@nexus/knowledge/briefing.mjs';
+import { preferCaptions, recentTranscriptText, silenceNote } from '@nexus/knowledge/briefing.ts';
 
 type TranscriptEntry = Record<string, unknown>;
 

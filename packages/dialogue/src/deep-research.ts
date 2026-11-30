@@ -1,4 +1,4 @@
-import { meetingInfoOf, preferCaptions, recentTranscriptText } from '@nexus/knowledge/briefing.mjs';
+import { meetingInfoOf, preferCaptions, recentTranscriptText } from '@nexus/knowledge/briefing.ts';
 import { deepAsk, deepSummary } from './deep-think.mjs';
 
 type Sources = unknown[];

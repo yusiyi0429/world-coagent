@@ -42,7 +42,7 @@ import {
   createAnticipator,
   recentTranscriptText,
   fromWorld,
-} from '@nexus/knowledge/briefing.mjs';
+} from '@nexus/knowledge/briefing.ts';
 import {
   buildStandingBrief,
   needsEarlyRefresh,
@@ -55,7 +55,7 @@ import {
 } from '@nexus/knowledge/standing-brief.ts';
 import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/knowledge/hotwords.ts';
 import { correctTerms, expandQuery } from '@nexus/knowledge/glossary.ts';
-import { validateMeetingInput } from '@nexus/knowledge/input-scope.mjs';
+import { validateMeetingInput } from '@nexus/knowledge/input-scope.ts';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 
 export function realAdapters(env) {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
-import { fromWorld, activeAnticipated, formatAnticipated } from '@nexus/knowledge/briefing.mjs';
+import { fromWorld, activeAnticipated, formatAnticipated } from '@nexus/knowledge/briefing.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
 const hash = (text) => createHash('sha256').update(String(text)).digest('hex');
 

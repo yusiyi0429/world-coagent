@@ -12,7 +12,7 @@ import {
   meetingQuestions,
   sourceLabel,
 } from '../packages/knowledge/src/standing-brief.ts';
-import { buildRagPack, buildBriefing, fromWorld } from '../packages/knowledge/src/briefing.mjs';
+import { buildRagPack, buildBriefing, fromWorld } from '../packages/knowledge/src/briefing.ts';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 
 const id = (n) => String(n).padStart(8, '0') + '-0000-4000-8000-000000000000';

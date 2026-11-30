@@ -5,7 +5,7 @@ import { readExecutionFromStore } from '../../packages/session/src/execution-arc
 import { FastSlowAgent } from '../../packages/dialogue/src/fast-slow.mjs';
 import { useRealtime } from '../helpers/fast-slow-internals.mjs';
 import { createSlowBrain } from '../../packages/dialogue/src/slow-brain.mjs';
-import { validateMeetingInput } from '../../packages/knowledge/src/input-scope.mjs';
+import { validateMeetingInput } from '../../packages/knowledge/src/input-scope.ts';
 import { fastslowRecordedEventTypes } from '../../packages/dialogue/src/fastslow-event-policy.mjs';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));

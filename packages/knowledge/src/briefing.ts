@@ -13,20 +13,88 @@ import {
   terms,
   sourceLabel,
   selectSnippets,
+  type DiscussionState,
+  type MeetingTurn,
+  type Snippet,
+  type StandingBrief,
 } from './standing-brief.ts';
+import type { MissionRow, ObjectRecord, Source, TranscriptEntry } from './types.ts';
 
-const overlap = (a, b) => {
+type Quote = { id: string; quote: string };
+export type Anticipated = {
+  kind?: string;
+  question: string;
+  priority?: number;
+  answer?: string;
+  evidence?: Quote[];
+  trigger?: Quote[];
+  missing?: string[];
+  expiresAt?: number;
+};
+export type Hypothesis = Anticipated & {
+  kind: 'rolling_hypothesis';
+  phase: 'discussion' | 'prior';
+  priority: number;
+  trigger: Quote[];
+  evidence: Quote[];
+  answer: string;
+  missing: string[];
+  generatedAt: number;
+  expiresAt: number;
+};
+type Evidence = {
+  id: string;
+  title?: string;
+  text?: string;
+  stale?: boolean;
+  conflict?: boolean;
+  who?: string;
+  at?: number | string | null;
+};
+type ProposedItem = {
+  question?: unknown;
+  priority?: unknown;
+  trigger?: unknown;
+  evidence?: unknown;
+  missing?: unknown;
+};
+type ModelReply = {
+  incomplete_details?: unknown;
+  status?: string;
+  output?: { type?: string; content?: { type?: string; text?: string }[] }[];
+  usage?: { output_tokens?: number };
+};
+export type AnticipatorDiagnostic = {
+  requestId: string;
+  stage: string;
+  inputChars: number;
+  durationMs?: number;
+  proposed?: number;
+  accepted?: number;
+  outputTokens?: number | null;
+  code?: string;
+  errorName?: string;
+};
+export type AnticipateInput = {
+  briefing: string;
+  sources?: Source[];
+  entries?: TranscriptEntry[];
+  discussionState?: DiscussionState | null;
+  signal?: AbortSignal;
+};
+
+const overlap = (a: Set<string>, b: Set<string>) => {
   let n = 0;
   for (const t of a) if (b.has(t)) n++;
   return n;
 };
 
-export const fromWorld = (source) =>
+export const fromWorld = (source: Source) =>
   ['公司本体', '快照（负责人记的进展，未确认）', '进展与代录记录（未确认）'].includes(sourceLabel(source));
 // The ontology search can return many segments of one object (10/22: six "词元云集（TokenKing）" in a row);
 // at most `per` segments per title keep room for other objects.
-export function capSameTitle(sources, per = 2) {
-  const seen = new Map();
+export function capSameTitle(sources: Source[], per = 2) {
+  const seen = new Map<string, number>();
   return sources.filter((s) => {
     const k = String(s?.title || '').trim();
     if (!k) return true;
@@ -36,21 +104,22 @@ export function capSameTitle(sources, per = 2) {
   });
 }
 // Gaps of minGapMs or more between transcript lines, newest last, as one note for both the mouth and the brain.
-const hhmm = (ms) =>
+const hhmm = (ms: number) =>
   new Date(ms).toLocaleTimeString('zh-CN', {
     timeZone: 'Asia/Shanghai',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
   });
-export function silenceNote(entries, { now = Date.now(), minGapMs = 120000, max = 3 } = {}) {
+export function silenceNote(entries: TranscriptEntry[], { now = Date.now(), minGapMs = 120000, max = 3 } = {}) {
   const times = [...entries]
     .map((e) => Number(e.payload?.endMs ?? e.payload?.startMs ?? e.at))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
-  const gaps = [];
+  const gaps: [number, number][] = [];
   for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] >= minGapMs) gaps.push([times[i - 1], times[i]]);
-  if (times.length && now - times.at(-1) >= minGapMs) gaps.push([times.at(-1), now]);
+  const last = times.at(-1);
+  if (last !== undefined && now - last >= minGapMs) gaps.push([last, now]);
   if (!gaps.length) return '';
   return (
     gaps
@@ -61,14 +130,14 @@ export function silenceNote(entries, { now = Date.now(), minGapMs = 120000, max 
 }
 // For the slow brain and the earlier summary: where Feishu's caption and the streaming text disagree on the same
 // stretch, the caption's words (later, but right about names; 10-26). Live decisions keep the streaming text.
-export const preferCaptions = (entries) =>
+export const preferCaptions = <T extends TranscriptEntry>(entries: T[] | null | undefined): T[] =>
   (entries || []).map((e) =>
     e.payload?.calibration === 'conflict' && e.payload.nativeText
       ? { ...e, payload: { ...e.payload, text: e.payload.nativeText } }
       : e,
   );
-export function recentTranscriptText(entries, { chars = 1400 } = {}) {
-  const lines = [];
+export function recentTranscriptText(entries: TranscriptEntry[], { chars = 1400 } = {}) {
+  const lines: string[] = [];
   let total = 0;
   for (const e of [...entries].reverse()) {
     const who = e.payload?.participantName || e.speaker || '';
@@ -90,23 +159,23 @@ export const briefFreshSec = 900;
 export const transcriptFloor = 1400;
 // Counts and ownership need whole rows from the requested unit, not the most
 // similar fragments of a company-wide list (11:46/11:51, 10-28).
-const missionDigestSource = (s) => String(s?.id || '').startsWith('mission-digest:');
-const unitName = (goal) =>
+const missionDigestSource = (s: Source | undefined) => String(s?.id || '').startsWith('mission-digest:');
+const unitName = (goal: unknown) =>
   String(goal || '')
     .split(/\s*(?:\d{4}[-年])?\d{1,2}\s*月|本月目标|月度目标/u)[0]
     .trim()
     .replace(/(?:项目|战场|能力域|领域)$/u, '');
-const unitQuery = (s) =>
+const unitQuery = (s: string) =>
   String(s)
     .toLowerCase()
     .replace(/e\s*(?:&|和|与|n)\s*o/g, 'eno');
-function missionFacts(sources, question) {
+function missionFacts(sources: Source[], question: string): Snippet | null {
   const source = sources.find(missionDigestSource);
   if (!source || !/mission|有哪些|有几个|几条|多少|谁.*负责|负责人|什么状态/i.test(question)) return null;
   const lines = String(source.text || '')
     .split('\n')
     .filter((l) => l.startsWith('- '));
-  const rows =
+  const rows: MissionRow[] =
     source.missionRows ||
     lines.flatMap((line) => {
       const m = line.match(/^-\s*(.*?)｜负责人：([^｜]*)｜状态：([^｜]*)｜服务目标：([^｜\n]*)/u);
@@ -143,10 +212,10 @@ function missionFacts(sources, question) {
       '\n数量、归属、负责人和当前状态以上述正式字段为准；快照里的历史过程不替代当前状态。进展须另按有日期的记录回答，不从生命周期推断完成。',
   };
 }
-export function recordFacts(sources, question, { now = Date.now() } = {}) {
+export function recordFacts(sources: Source[], question: string, { now = Date.now() } = {}): Snippet | null {
   if (!sources.some((s) => Array.isArray(s.records))) return null;
-  const seen = new Set(),
-    rows = sources
+  const seen = new Set<string>(),
+    rows: ObjectRecord[] = sources
       .flatMap((s) => s.records || [])
       .filter((r) => {
         const key = JSON.stringify([r.id || '', r.objectId || r.title, r.at, r.by, r.text]);
@@ -189,10 +258,24 @@ export function buildRagPack({
   meetingInfo = '',
   now = Date.now(),
   limit = 3700,
+}: {
+  question: string;
+  transcript?: string;
+  sources?: Source[];
+  anticipated?: Anticipated[];
+  directives?: Snippet[];
+  companyAvailable?: boolean;
+  meetingDocuments?: number;
+  lastHeard?: { question?: string; heard?: string } | null;
+  silence?: string;
+  standingBrief?: StandingBrief | null;
+  meetingInfo?: string;
+  now?: number;
+  limit?: number;
 }) {
   // How to answer and how to read each source are in the persona (context in three layers, doc 10-25);
   // each question carries only the parts of the cheat sheet that bear on it, plus what was found for it.
-  const items = [];
+  const items: Snippet[] = [];
   // The meeting record first takes its floor; whatever room the other items leave is given to it at the end.
   const record = transcript
     ? { title: '【会上刚才的讨论】最新在最后', content: transcript.slice(-transcriptFloor) }
@@ -258,7 +341,7 @@ export function buildRagPack({
   const overview = fresh && !facts && broadQuestion.test(question) ? unitOverview(standingBrief) : '';
   if (overview || briefLines.length)
     items.push({
-      title: '【常驻简报·公司本体】' + stamp(standingBrief.refreshedAt) + ' 刷新',
+      title: '【常驻简报·公司本体】' + stamp(standingBrief?.refreshedAt) + ' 刷新',
       content: [overview, ...briefLines.filter((l) => !overview.includes(l))].filter(Boolean).join('\n').slice(0, 1600),
     });
   const documentLines = fresh && useMeetingDocuments(question) ? selectDocumentBriefs(standingBrief, question) : [];
@@ -309,7 +392,7 @@ export function buildRagPack({
 // Questions about the units as a whole.
 export const broadQuestion = /战场|能力域|单元|哪几个|有哪些|都有谁|负责人|DRI|月目标|月度目标|整体|全部/u;
 // The "战场与能力域" block of the standing brief (its units, DRIs and month goals).
-export function unitOverview(brief) {
+export function unitOverview(brief: StandingBrief | null | undefined) {
   const text = String(brief?.text || '');
   const a = text.indexOf('战场与能力域');
   if (a < 0) return '';
@@ -318,7 +401,7 @@ export function unitOverview(brief) {
   return (b < 0 ? rest : rest.slice(0, b)).slice(0, 1200);
 }
 // The meeting header of the cheat sheet (title, participants, linked documents), for each question's pack.
-export function meetingInfoOf(briefing) {
+export function meetingInfoOf(briefing: unknown) {
   return String(briefing || '')
     .split('\n')
     .filter((l) => /^(本场会议|参会人|本场关联文档)：/.test(l))
@@ -327,13 +410,17 @@ export function meetingInfoOf(briefing) {
     .slice(0, 300);
 }
 
-export const activeAnticipated = (items, now = Date.now()) =>
-  items.filter((a) => a.kind !== 'rolling_hypothesis' || (Number.isFinite(a.expiresAt) && a.expiresAt > now));
-export function responsibilityQuotes(entries, { budget = 2400, max = 12 } = {}) {
+export const activeAnticipated = <T extends Anticipated>(items: T[], now = Date.now()) =>
+  items.filter(
+    (a) =>
+      a.kind !== 'rolling_hypothesis' ||
+      (typeof a.expiresAt === 'number' && Number.isFinite(a.expiresAt) && a.expiresAt > now),
+  );
+export function responsibilityQuotes(entries: TranscriptEntry[], { budget = 2400, max = 12 } = {}) {
   const turns = meetingTurns(entries, { max: entries.length, budget: Infinity }).filter(
     (t) => !t.conflict && /负责|责任|牵头|靠|来做|交给|跟进|安排|确认|承诺/u.test(t.text),
   );
-  const out = [];
+  const out: string[] = [];
   let chars = 0;
   for (const t of turns.reverse()) {
     const line = '[' + t.id + '] ' + (t.who ? t.who + '：' : '发言人未标明：') + t.text;
@@ -343,7 +430,7 @@ export function responsibilityQuotes(entries, { budget = 2400, max = 12 } = {}) 
   }
   return out.length ? '责任相关原话（提出安排、本人确认、日期分别核对，不自动视为正式派工）：\n' + out.join('\n') : '';
 }
-export function formatAnticipated(items) {
+export function formatAnticipated(items: Anticipated[]) {
   return (
     '滚动预判只是准备方向，不是已发生的发言、共识或事实证明；实际问题须重新核对。\n' +
     items
@@ -362,7 +449,7 @@ export function formatAnticipated(items) {
       .join('\n\n')
   );
 }
-export function matchAnticipated(anticipated, question, { now = Date.now() } = {}) {
+export function matchAnticipated(anticipated: Anticipated[], question: string, { now = Date.now() } = {}) {
   const query = terms(question);
   return activeAnticipated(anticipated, now)
     .map((a) => ({ ...a, score: overlap(query, terms(a.question)) }))
@@ -375,10 +462,22 @@ export function matchAnticipated(anticipated, question, { now = Date.now() } = {
 export const briefRule =
   '【用法】下面常驻简报里，单元、目标、Mission 的定义、负责人、状态来自公司本体；标着「快照」的进展是负责人记的，说的时候叫快照（如"10-19 的快照里记的是……"），不说成本体。问到里面写明的，直接肯定地回答并点出出处和时间；简报和实时资料都没有的，才说没查到，不编。';
 export function buildBriefing(
-  { title = '', participants = [], documents = [], company = '', standing = '' } = {},
+  {
+    title = '',
+    participants = [],
+    documents = [],
+    company = '',
+    standing = '',
+  }: {
+    title?: string;
+    participants?: string[];
+    documents?: { title?: string; summary?: string }[];
+    company?: string;
+    standing?: string;
+  } = {},
   { chars = standing ? 8000 : 1600 } = {},
 ) {
-  const parts = [];
+  const parts: string[] = [];
   if (title) parts.push('本场会议：' + title);
   if (participants.length) parts.push('参会人：' + participants.slice(0, 16).join('、'));
   parts.push(
@@ -403,24 +502,32 @@ export const anticipateInstructions = `你在为本场会议滚动准备，不�
 预备事实仅用evidence列出资料中的完整原句或独立字段，不裁掉条件或否定。不写自由发挥的结论，系统会直接摘录evidence作为待核对的准备材料。缺材料时evidence=[]，在missing写清实际缺口。不把旧快照当实时结果，不把建议当确认，不把记录人当负责人。
 只返回JSON：{"items":[{"question":"可能追问","priority":0.0,"trigger":[{"id":"来源id","quote":"逐字原话"}],"evidence":[{"id":"来源id","quote":"完整原句"}],"missing":["待查的具体信息"]}]}`;
 
-export function preparedHypotheses(items, sources, { turns = [], now = Date.now(), ttlMs = 90000 } = {}) {
-  const valid = (e, allowed = sources) =>
-    e &&
-    typeof e.id === 'string' &&
-    typeof e.quote === 'string' &&
-    e.quote.trim().length >= 4 &&
-    e.quote.length <= 240 &&
-    allowed.some((s) => s.id === e.id && !s.stale && !s.conflict && String(s.text || '').includes(e.quote));
+export function preparedHypotheses(
+  items: unknown,
+  sources: Evidence[],
+  { turns = [], now = Date.now(), ttlMs = 90000 }: { turns?: MeetingTurn[]; now?: number; ttlMs?: number } = {},
+): Hypothesis[] {
+  const valid = (e: unknown, allowed: Evidence[] = sources): e is Quote => {
+    if (typeof e !== 'object' || e === null || !('id' in e) || !('quote' in e)) return false;
+    const { id, quote } = e;
+    return (
+      typeof id === 'string' &&
+      typeof quote === 'string' &&
+      quote.trim().length >= 4 &&
+      quote.length <= 240 &&
+      allowed.some((s) => s.id === id && !s.stale && !s.conflict && String(s.text || '').includes(quote))
+    );
+  };
   const triggers = turns.length ? turns.filter((t) => !t.conflict) : sources;
-  const seen = new Set(),
-    out = [];
-  for (const item of Array.isArray(items) ? items : []) {
+  const seen = new Set<string>(),
+    out: Hypothesis[] = [];
+  for (const item of (Array.isArray(items) ? items : []) as (ProposedItem | null)[]) {
     if (!item || typeof item.question !== 'string' || !item.question.trim() || seen.has(item.question)) continue;
     const trigger = Array.isArray(item.trigger) ? item.trigger.filter((e) => valid(e, triggers)).slice(0, 2) : [];
     if (!trigger.length) continue;
     const evidence = Array.isArray(item.evidence) ? item.evidence.filter((e) => valid(e)).slice(0, 3) : [];
     // Whole source sentences/fields only. A real quote with its negation cropped off is not evidence.
-    const whole = (e) => {
+    const whole = (e: Quote) => {
       const text = String(sources.find((s) => s.id === e.id)?.text || '');
       let at = text.indexOf(e.quote);
       while (at >= 0) {
@@ -437,7 +544,7 @@ export function preparedHypotheses(items, sources, { turns = [], now = Date.now(
     };
     const quotes = evidence.filter(whole),
       missing = (Array.isArray(item.missing) ? item.missing : [])
-        .filter((v) => typeof v === 'string' && v.trim())
+        .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
         .slice(0, 3)
         .map((v) => v.slice(0, 120));
     if (!quotes.length && !missing.length) missing.push('尚未备齐可引用的完整原文，回答时重新检索。');
@@ -471,10 +578,20 @@ export function createAnticipator({
   redact = (text) => text,
   clock = Date.now,
   onDiagnostic = () => {},
+}: {
+  key?: string;
+  base?: string;
+  model?: string;
+  effort?: string;
+  transport?: (url: URL, init: RequestInit) => Promise<Response>;
+  timeoutMs?: number;
+  redact?: (text: string) => string;
+  clock?: () => number;
+  onDiagnostic?: (diagnostic: AnticipatorDiagnostic) => void;
 } = {}) {
   if (!key || !base) return null;
   const endpoint = new URL(base.replace(/\/?$/, '/') + 'responses');
-  return async ({ briefing, sources = [], entries = [], discussionState = null, signal }) => {
+  return async ({ briefing, sources = [], entries = [], discussionState = null, signal }: AnticipateInput) => {
     const requestId = globalThis.crypto.randomUUID();
     let stage = 'input',
       inputChars = 0;
@@ -483,14 +600,14 @@ export function createAnticipator({
       const now = clock(),
         turns = meetingTurns(entries).map((t) => ({ ...t, text: redact(t.text) }));
       // Cut source documents at a complete boundary, never turn a truncated condition into a whole quote.
-      const sourceText = (s) => {
+      const sourceText = (s: Source) => {
         const text = redact(String(s.text || ''));
         if (text.length <= 3000) return text;
         const prefix = text.slice(0, 3000),
           boundary = Math.max(...['。', '！', '？', '!', '?', '；', ';', '\n'].map((c) => prefix.lastIndexOf(c)));
         return boundary < 0 ? '' : prefix.slice(0, boundary + 1);
       };
-      const evidence = [
+      const evidence: Evidence[] = [
         ...turns.map((t) => ({ ...t, title: '本场原话 ' + t.who })),
         ...sources
           .filter((s) => s.id && !s.stale)
@@ -527,7 +644,7 @@ export function createAnticipator({
           code: 'ANTICIPATE_HTTP_' + response.status,
         });
       stage = 'response';
-      const result = await response.json();
+      const result = (await response.json()) as ModelReply;
       if (result.incomplete_details || result.status === 'incomplete')
         throw Object.assign(Error('Anticipator incomplete'), { code: 'ANTICIPATE_INCOMPLETE' });
       const raw = (result.output || [])
@@ -537,7 +654,7 @@ export function createAnticipator({
         .map((x) => x.text)
         .join('');
       stage = 'parse';
-      const json = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+      const json: { items?: unknown } = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
       if (!Array.isArray(json.items)) throw Object.assign(Error('Missing items'), { code: 'ANTICIPATE_SHAPE' });
       stage = 'validate';
       const items = clock() - now >= 90000 ? [] : preparedHypotheses(json.items, evidence, { turns, now });
@@ -552,13 +669,17 @@ export function createAnticipator({
       });
       return items;
     } catch (error) {
+      const failure = error as { code?: unknown; name?: unknown };
       onDiagnostic({
         requestId,
         stage,
         inputChars,
         durationMs: clock() - started,
-        code: typeof error.code === 'string' ? error.code : 'ANTICIPATE_FAILED',
-        errorName: ['TimeoutError', 'AbortError', 'SyntaxError'].includes(error.name) ? error.name : 'Error',
+        code: typeof failure.code === 'string' ? failure.code : 'ANTICIPATE_FAILED',
+        errorName:
+          typeof failure.name === 'string' && ['TimeoutError', 'AbortError', 'SyntaxError'].includes(failure.name)
+            ? failure.name
+            : 'Error',
       });
       throw error;
     }
