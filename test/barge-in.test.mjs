@@ -391,3 +391,24 @@ test('no barge-in while the question window is open or during a wake acknowledge
   assert.equal(player.ducks, 0);
   assert.equal(player.aborts, 0);
 });
+
+test('someone taking the floor mid-sentence lets the sentence finish at half volume, then Nexus yields', async () => {
+  const { agent, events, player, vad, rt } = await speakingAgent();
+  rt().emit('audio', Buffer.alloc(9600));
+  player.played = 2400;
+  feed(agent, vad, rep(0.9, 8));
+  say(agent, '我不同意这个');
+  await wait(110);
+  feed(agent, vad, rep(0.9, 1));
+  const finishing = events.find((e) => e.type === 'bargein.finishing_sentence').payload;
+  assert.deepEqual(finishing, { answerId: agent.turn.id, kind: 'answer', ms: 300 });
+  assert.equal(player.ducks, 1);
+  assert.equal(player.aborts, 0, 'the sentence is not cut');
+  feed(agent, vad, rep(0.05, 12));
+  await wait(80);
+  assert.equal(player.unducks, 0, 'stays at half volume while finishing');
+  await wait(400);
+  assert.equal(player.aborts, 1);
+  assert.equal(agent.speaking, false);
+  assert.equal(events.find((e) => e.type === 'answer.interrupted').payload.reason, 'barge_in');
+});
