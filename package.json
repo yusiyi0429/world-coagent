@@ -16,6 +16,7 @@
     "start:feishu": "node apps/feishu/main.mjs",
     "test": "node --test --test-timeout=20000 test/*.test.mjs",
     "test:postgres": "node --test --test-timeout=60000 test-integration/postgres.test.mjs",
+    "test:world": "node --test --test-timeout=60000 test-integration/world-contract.test.mjs",
     "check": "node scripts/check.mjs",
     "typecheck": "tsc -p .",
     "lint": "biome ci .",

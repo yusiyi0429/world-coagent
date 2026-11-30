@@ -9,7 +9,14 @@ export type SourceGrant = { selection_id: string; selection_version: number };
 export type SourceConnection = {
   binding?: SourceBinding;
   grant?: SourceGrant;
-  selection?: { choice?: { source?: { source_id?: string }; version_scope?: string } };
+  selection?: {
+    choice?: {
+      source?: { source_id?: string };
+      version_scope?: string;
+      selected_snapshot?: string;
+      target_task_ids?: string[];
+    };
+  };
   write_available?: boolean;
 };
 
