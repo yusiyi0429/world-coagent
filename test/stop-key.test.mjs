@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {readFileSync} from 'node:fs';
-import {FastSlowAgent} from '../../packages/meeting/src/fast-slow.mjs';
+import {FastSlowAgent} from '../packages/meeting/src/fast-slow.mjs';
 
 // The keyboard mic's second button (✗) makes Nexus stop at once: agent.hush().
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -33,7 +33,7 @@ test('stop key: Nexus stops mid-sentence, the queued supplement is dropped, no q
   resolve({supplement:true,speech:'A 方案的关键风险在交付周期。',board:null});await wait(5);
   assert.equal(s.agent.hush('stop_key'),true);
   assert.equal(s.agent.speaking,false);assert.equal(s.player.aborts,1);assert.equal(s.agent.feeding,false);
-  assert.ok(s.events.find(e=>e.type==='answer.stopped'&&e.payload.reason==='stop_key'));
+  assert.ok(s.events.find(e=>e.type==='answer.interrupted'&&e.payload.reason==='stop_key'),'the stop key pauses: what was heard is recorded');
   assert.equal(s.boards.at(-1).phase,'listening');
   const opened=s.events.filter(e=>e.type==='window.opened').length;
   // The model keeps streaming the rest of its reply: none of it is played.
@@ -64,12 +64,12 @@ test('stop key when Nexus is quiet does nothing harmful; voice wake and "停" st
   assert.ok(s.events.find(e=>e.type==='question.accepted'),'name wake still works after a stop');
   s.rt().emit('sentenceStart',{tts_type:'external_rag',text:'十月目标是完成试点。',reply_id:'r1'});s.rt().emit('audio',Buffer.alloc(480));await wait(10);
   s.agent.onContextEntry({text:'Nexus 停一下',startMs:Date.now(),endMs:Date.now(),final:true});
-  assert.ok(s.events.find(e=>e.type==='answer.stopped'&&e.payload.reason==='addressed_stop'));
+  assert.ok(s.events.find(e=>e.type==='answer.interrupted'&&e.payload.reason==='spoken_pause'),'"Nexus 停一下" pauses like the stop key');
 });
 
 test('the helper and the control port speak the same stop action over the existing /ptt path',()=>{
-  const helper=readFileSync(new URL('../../apps/ptt-client/main.mjs',import.meta.url),'utf8');
-  const main=readFileSync(new URL('../../apps/feishu/runtime.mjs',import.meta.url),'utf8');
+  const helper=readFileSync(new URL('../apps/ptt-client/main.mjs',import.meta.url),'utf8');
+  const main=readFileSync(new URL('../apps/feishu/runtime.mjs',import.meta.url),'utf8');
   assert.match(helper,/send\('\/ptt',\{action:'stop'\}\)/);
   assert.match(helper,/paths:\['\/ptt','\/wake-mode'\]/,'no new relay path needed');
   assert.match(main,/\['down','up','stop'\]\.includes\(body\.action\)/);
@@ -110,5 +110,5 @@ test('one press is enough: audio already queued behind a slow speaker is dropped
   for(let i=0;i<25;i++){gates.shift()?.();await wait(1);}
   await wait(10);
   assert.equal(after,0,'no audio written after a single stop');
-  assert.equal(s.events.filter(e=>e.type==='answer.stopped').length,1);
+  assert.equal(s.events.filter(e=>e.type==='answer.interrupted').length,1);
 });

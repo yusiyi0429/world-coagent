@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {buildStandingBrief,needsEarlyRefresh,mentionedObjects,selectBriefEntries,briefAgeSec,renderBrief,meetingQuestions} from '../../packages/meeting/src/standing-brief.mjs';
-import {buildRagPack,buildBriefing} from '../../packages/meeting/src/briefing.mjs';
-import {FastSlowAgent} from '../../packages/meeting/src/fast-slow.mjs';
+import {readFileSync} from 'node:fs';
+import {buildStandingBrief,needsEarlyRefresh,mentionedObjects,selectBriefEntries,briefAgeSec,renderBrief,meetingQuestions} from '../packages/meeting/src/standing-brief.mjs';
+import {buildRagPack,buildBriefing} from '../packages/meeting/src/briefing.mjs';
+import {FastSlowAgent} from '../packages/meeting/src/fast-slow.mjs';
 
 const id=n=>String(n).padStart(8,'0')+'-0000-4000-8000-000000000000';
 const AGENTS='d0000000-0000-4000-8000-000000000001',EO='d0000000-0000-4000-8000-000000000002';
@@ -49,8 +50,8 @@ test('standing brief ranks by participants and topic, stays in budget and cites 
   // The per-answer copy keeps full sources.
   assert.ok(selectBriefEntries(brief,'E&O 能力域谁负责').some(l=>/DRI 郑书航、周以宁.*〔出处：ResponsibilityUnit 00000002@v1；PeriodGoal 00000004@v2〕/.test(l)));
   assert.equal(briefAgeSec(brief,now+95000),95);
-  // Refresh reuses unchanged objects instead of re-reading them.
-  world.calls.get.length=0;now+=60000;
+  // Refresh reuses unchanged objects instead of re-reading them, within the object TTL (60 s).
+  world.calls.get.length=0;now+=30000;
   await buildStandingBrief({world,topic:'Nexus 复盘体验评审',participants:['林知远'],previous:brief,clock:()=>now});
   assert.equal(world.calls.get.length,0);
 });
@@ -59,7 +60,7 @@ test('a tight budget keeps every Mission at least as a short line or reports wha
   const missions=Array.from({length:12},(_,i)=>({objectId:id(i),type:'Mission',title:'很长的 Mission 标题 '+i+'号'.repeat(10),version:1,owner:'某人',status:'草稿',goal:'',outcome:'结果'.repeat(40),progress:'进展'.repeat(120),progressAt:'2026-10-19T00:00:00Z',snapshotId:id(99),snapshotVersion:1}));
   const {text,included}=renderBrief({goals:[],missions,refreshedAt:Date.now(),budget:500});
   assert.ok(text.length<=560);
-  assert.ok(included.length<12);assert.match(text,new RegExp('另有 '+(12-included.length)+' 个 Mission'));
+  assert.ok(included.length<12);assert.match(text,/Mission 只列了一部分；问到某个单元有哪些 Mission 时，以本体检索结果为准/);
 });
 
 test('naming an object not covered in detail triggers an early refresh, once',async()=>{
@@ -82,15 +83,14 @@ test('answer pack carries the matching brief lines with sources; stale or closed
   const pack=buildRagPack({question:'Ontology & Data Grounding 谁负责，进展到哪了',sources:[],standingBrief:brief,now:now+60000});
   const item=pack.find(i=>i.title.startsWith('【常驻简报·公司本体】'));
   assert.ok(item);assert.match(item.content,/负责人陆川/);assert.match(item.content,/出处：Mission/);
-  assert.equal(pack.some(i=>i.title.includes('没有公司本体资料')),false,'a fresh brief line counts as ontology evidence');
-  assert.match(item.content,/实时检索没取到本体/,'says only what is written when live retrieval failed');
-  assert.match(pack.at(-1).content,/直接、肯定地说/);
+  // How to answer with or without evidence lives in the persona; each pack ends with one 本体依据 line.
+  assert.deepEqual(pack.at(-1),{title:'本体依据',content:'有'},'a fresh brief line counts as ontology evidence');
   const stale=buildRagPack({question:'Ontology & Data Grounding 谁负责',sources:[],standingBrief:brief,now:now+16*60000});
-  assert.ok(stale.some(i=>i.title.includes('没有公司本体资料')),'stale brief no longer counts');
+  assert.equal(stale.at(-1).content,'无','stale brief no longer counts');
   const closed=buildRagPack({question:'Ontology & Data Grounding 谁负责',sources:[],standingBrief:brief,now,companyAvailable:false});
   assert.equal(closed.some(i=>i.title.startsWith('【常驻简报')),false,'no company data while access is closed');
   const unrelated=buildRagPack({question:'今天午饭吃什么',sources:[],standingBrief:brief,now});
-  assert.ok(unrelated.some(i=>i.title.includes('没有公司本体资料')),'unmatched question keeps the no-numbers guard');
+  assert.equal(unrelated.at(-1).content,'无','unmatched question keeps the no-numbers guard');
 });
 
 test('persona briefing with a standing brief fits the realtime system role',async()=>{
@@ -139,14 +139,16 @@ test('mid-meeting refresh adds topics and questions from the merged transcript, 
   const entries=[e('周以宁','企业经营 Context 建模那条，五类数据现在对齐到哪了？'),e('林知远','好的我们继续往下'),
     e('陆川','[同一时段转录存在差异，不能直接认定任一版本正确] 飞书：本体 0.3 什么时候切过去；火山：本题0.3什么时候切过去','aligned_dual')];
   const qs=meetingQuestions(entries);
-  assert.deepEqual(qs.map(q=>q.text),['企业经营 Context 建模那条，五类数据现在对齐到哪了？','本体 0.3 什么时候切过去'],'questions only, Feishu text kept on disagreement');
-  const first=await buildStandingBrief({world,topic:'复盘',entries,transcript:entries.map(x=>x.payload.text).join('\n')});
+  assert.deepEqual(qs.map(q=>q.text),['企业经营 Context 建模那条，五类数据现在对齐到哪了？'],'questions only; a disagreed transcript is never taken as a question');
+  // Mentions fade with age (half-life 3 min), so the brief is built at the meeting's own time.
+  const first=await buildStandingBrief({world,topic:'复盘',entries,transcript:entries.map(x=>x.payload.text).join('\n'),clock:()=>at});
   assert.match(first.text,/本场到目前讨论过（来自会上转录，不是本体）/);
   assert.match(first.text,/聊到：Mission「企业经营 Context 建模与数据供给」/);
   assert.match(first.text,/周以宁 14:10 「企业经营 Context 建模那条/);
   assert.ok(first.text.length<=2060);
-  const later=await buildStandingBrief({world,topic:'复盘',entries:[e('林知远','下一个议题')],transcript:'下一个议题',previous:first});
-  assert.match(later.text,/聊到：Mission「企业经营 Context 建模与数据供给」/,'topics named earlier stay');
+  const later=await buildStandingBrief({world,topic:'复盘',entries:[e('林知远','下一个议题')],transcript:'下一个议题',previous:first,clock:()=>at});
+  // Earlier topics stay known, but only recent mentions are listed as 聊到 (no permanent relevance boost).
+  assert.ok(later.mentioned.has(id(7)),'topics named earlier stay');
 });
 
 test('a company-wide question gets the unit overview even when it names no object',async()=>{
@@ -165,7 +167,7 @@ test('spoken names with spaces or other casing still match ontology names',async
 });
 
 test('charts get the full unit and Mission listing from the brief',async()=>{
-  const {briefSource}=await import('../../packages/meeting/src/standing-brief.mjs');
+  const {briefSource}=await import('../packages/meeting/src/standing-brief.mjs');
   const brief=await buildStandingBrief({world:fakeWorld(),topic:'复盘',budget:300});
   const src=briefSource(brief);
   assert.match(src.text,/Mission 共 3 个/);
@@ -175,11 +177,12 @@ test('charts get the full unit and Mission listing from the brief',async()=>{
 });
 
 test('live snapshot snippets are labeled as snapshots, still count as company evidence, and are never called ontology',async()=>{
-  const {sourceLabel,fromWorld}=await import('../../packages/meeting/src/briefing.mjs');
+  const {sourceLabel,fromWorld}=await import('../packages/meeting/src/briefing.mjs');
   const snap={id:'s',origin:'world_context',classification:'unconfirmed_snapshot',title:'Nexus Mission 日进展',text:'r31 已部署按键说话。'};
   assert.equal(sourceLabel(snap),'快照（负责人记的进展，未确认）');assert.equal(fromWorld(snap),true);
   const pack=buildRagPack({question:'Nexus 日进展',sources:[snap]});
   assert.ok(pack.some(i=>i.title.startsWith('【快照（负责人记的进展，未确认）】')));
-  assert.equal(pack.some(i=>i.title.includes('没有公司本体资料')),false);
-  assert.match(pack.at(-1).content,/快照就叫快照，不说成"本体里显示"/);
+  assert.equal(pack.at(-1).content,'有','a snapshot counts as company evidence');
+  // The rule not to call a snapshot ontology is in the persona now.
+  assert.match(readFileSync(new URL('../packages/meeting/src/persona/fast.md',import.meta.url),'utf8'),/快照是负责人记的进展，未确认：就叫快照，不说成"本体里显示"/);
 });

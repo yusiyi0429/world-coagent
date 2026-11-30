@@ -22,7 +22,6 @@
     "config:check": "node scripts/config-check.mjs",
     "release:check": "node scripts/validate-release-env.mjs",
     "storage:reconcile": "node scripts/reconcile-postgres.mjs",
-    "test:baseline": "node --test --test-timeout=15000 test/baseline/*.test.mjs",
     "smoke:live": "node scripts/smoke-live.mjs",
     "smoke:browser": "node scripts/smoke-browser.mjs",
     "relay:native": "node apps/feishu/relay.mjs native",

@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {EventEmitter} from 'node:events';
-import {AuricleVad,HOP,FRAME_LEN} from '../../packages/meeting/src/auricle-vad.mjs';
-import {TurnMachine,BargeInDetector,heardText,cutAt} from '../../packages/meeting/src/barge-in.mjs';
-import {StreamPlayer} from '../../packages/meeting/src/stream-player.mjs';
-import {FastSlowAgent} from '../../packages/meeting/src/fast-slow.mjs';
+import {AuricleVad,HOP,FRAME_LEN} from '../packages/meeting/src/auricle-vad.mjs';
+import {TurnMachine,BargeInDetector,heardText,cutAt} from '../packages/meeting/src/barge-in.mjs';
+import {StreamPlayer} from '../packages/meeting/src/stream-player.mjs';
+import {FastSlowAgent} from '../packages/meeting/src/fast-slow.mjs';
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const f32=name=>{const b=readFileSync(new URL('../fixtures/auricle/'+name,import.meta.url));return new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));};
+const f32=name=>{const b=readFileSync(new URL('./fixtures/auricle/'+name,import.meta.url));return new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.length));};
 const run=(machine,probs)=>probs.flatMap(p=>{machine.push(p);return machine.drain().map(e=>e.type);});
 const rep=(p,n)=>Array(n).fill(p);
 
@@ -66,7 +66,7 @@ test('heard text cuts Chinese per character and Latin at word boundaries',()=>{
 
 test('stream player ducks, restores, and fades out before a hard stop',async()=>{
   const calls=[];let now=1000;
-  const child=Object.assign(new EventEmitter(),{stdin:Object.assign(new EventEmitter(),{write:()=>true,end(){},destroyed:false}),kill:()=>calls.push('kill')});
+  const child=Object.assign(new EventEmitter(),{stdin:Object.assign(new EventEmitter(),{write:(_pcm,done)=>{done();return true;},end(){},destroyed:false}),kill:()=>calls.push('kill')});
   const p=new StreamPlayer({spawnImpl:()=>child,exec:async(cmd,args)=>{calls.push(args.join(' '));},clock:()=>now,sleep:async()=>{},latencyMs:60});
   await p.write(Buffer.alloc(48000));  // 1 s at 24 kHz
   now+=60+500;assert.equal(p.playedSamples(),12000,'half a second has been heard');
@@ -103,7 +103,9 @@ async function speakingAgent(options={}){
   const agent=new FastSlowAgent({createRealtime:()=>{const rt=new FakeRealtime();rts.push(rt);return rt;},player,vad,
     retrieve:async()=>[],transcript:()=>[],onEvent:(type,payload)=>events.push({type,payload}),onBoard:b=>boards.push(b),
     slowBrain:options.slowBrain||(args=>{slowCalls.push(args);return new Promise(()=>{});}),
-    followUpMs:200,continuationGraceMs:20,firstAudioTimeoutMs:5000,slowQuietMs:50,slowMaxWaitMs:400});
+    followUpMs:200,continuationGraceMs:20,firstAudioTimeoutMs:5000,slowQuietMs:50,slowMaxWaitMs:400,
+    // Real timers: the first-second grace is off and the floor is taken after 100 ms of voiced words.
+    bargeGraceMs:0,bargeConfirmMs:100,bargeGapMs:50});
   const rt=()=>rts.at(-1);
   agent.onContextEntry({text:'Nexus 十月目标是什么',startMs:Date.now()-300,endMs:Date.now(),final:true});
   await wait(5);rt().emit('asrInfo',{});rt().emit('asr',{results:[{text:'Nexus 十月目标是什么'}]});rt().emit('asrEnded',{});
@@ -117,12 +119,17 @@ async function speakingAgent(options={}){
   return {agent,events,boards,player,vad,rt,slowCalls};
 }
 
-test('someone coughs while Nexus speaks: duck, then restore and keep talking',async()=>{
+// What someone says while Nexus speaks arrives as streaming transcript entries.
+const say=(agent,text)=>agent.onContextEntry({text,startMs:Date.now(),endMs:Date.now(),final:false});
+
+test('someone coughs while Nexus speaks: no duck without words; words duck, then restore and keep talking',async()=>{
   const {agent,events,player,vad}=await speakingAgent();
   feed(agent,vad,rep(0.9,3));
-  assert.equal(player.ducks,1,'volume lowered on the third voiced frame');
-  feed(agent,vad,rep(0.05,12));
-  assert.equal(player.unducks,1,'volume restored');
+  assert.equal(player.ducks,0,'voice without words never ducks');
+  say(agent,'我说');
+  assert.equal(player.ducks,1,'volume lowered once the transcript shows words');
+  feed(agent,vad,rep(0.05,12));await wait(80);
+  assert.equal(player.unducks,1,'volume restored after the voice ends');
   assert.equal(player.aborts,0);assert.equal(agent.speaking,true);assert.equal(agent.turn.done,false);
   assert.deepEqual(events.filter(e=>e.type.startsWith('bargein.')).map(e=>e.type),['bargein.duck','bargein.resumed']);
 });
@@ -130,16 +137,17 @@ test('someone coughs while Nexus speaks: duck, then restore and keep talking',as
 test('a backchannel ("嗯", "对") does not stop Nexus',async()=>{
   const {agent,player,vad}=await speakingAgent();
   // "嗯" (~130 ms), a breath, "对" (~130 ms): never 8 of the last 12 frames voiced.
-  feed(agent,vad,[...rep(0.9,4),...rep(0.1,6),...rep(0.9,4),...rep(0.05,12)]);
+  feed(agent,vad,[...rep(0.9,4)]);say(agent,'嗯');feed(agent,vad,[...rep(0.1,6),...rep(0.9,4)]);say(agent,'对');
+  await wait(120);feed(agent,vad,rep(0.05,12));await wait(80);
   assert.equal(player.aborts,0);assert.equal(agent.speaking,true);
-  assert.ok(player.ducks>=1&&player.unducks===player.ducks,'every duck is undone');
+  assert.equal(player.ducks,0,'fillers never duck');
 });
 
 test('confirmed speech stops Nexus and records only what was heard',async()=>{
   const {agent,events,player,vad,boards}=await speakingAgent();
   player.played=2400+1200;   // first sentence and half of the second came out
-  feed(agent,vad,rep(0.9,8));
-  assert.equal(player.ducks,1);assert.equal(player.aborts,1,'hard stop (with fade) after confirmation');
+  feed(agent,vad,rep(0.9,8));say(agent,'我不同意这个');await wait(110);feed(agent,vad,rep(0.9,1));
+  assert.equal(player.ducks,1);assert.equal(player.aborts,1,'hard stop (with fade) once voice and words confirm it');
   assert.equal(agent.speaking,false);assert.equal(agent.turn.done,true);assert.equal(agent.feeding,false,'does not start listening for a question');
   const cut=events.find(e=>e.type==='answer.interrupted').payload;
   assert.equal(cut.reason,'barge_in');assert.equal(cut.heard,'十月目标是完成试点。负责人是林知');assert.equal(cut.complete,false);
@@ -154,21 +162,22 @@ test('confirmed speech stops Nexus and records only what was heard',async()=>{
 test('a follow-up after an interruption knows what was actually heard',async()=>{
   const {agent,player,vad,rt,slowCalls}=await speakingAgent();
   player.played=2400;
-  feed(agent,vad,rep(0.9,8));
+  feed(agent,vad,rep(0.9,8));say(agent,'等等我插一句');await wait(110);feed(agent,vad,rep(0.9,1));
   await wait(5);
   agent.onContextEntry({text:'Nexus 那周五能交付吗',startMs:Date.now()-300,endMs:Date.now(),final:true});
   await wait(5);rt().emit('asrInfo',{});rt().emit('asr',{results:[{text:'Nexus 那周五能交付吗'}]});rt().emit('asrEnded',{});
   await wait(40);
   const note=rt().rag.at(-1).find(i=>i.title==='【你上一轮被打断】');
-  assert.ok(note,'the fast mouth is told');assert.match(note.content,/只听到：「十月目标是完成试点。」/);
-  assert.match(slowCalls.at(-1).fastAnswer,/被打断，对方只听到：「十月目标是完成试点。」/);
+  assert.ok(note,'the fast mouth is told');assert.match(note.content,/播放器估计已播：「十月目标是完成试点。」/);
+  assert.match(slowCalls.at(-1).fastAnswer,/被打断，播放器估计已播：「十月目标是完成试点。」/);
 });
 
 test('name and "停" still interrupt as before, and the heard part is recorded',async()=>{
   const {agent,events,player}=await speakingAgent();
   player.played=2400;
   agent.onContextEntry({text:'Nexus 停一下',startMs:Date.now(),endMs:Date.now(),final:true});
-  assert.ok(events.find(e=>e.type==='answer.stopped'&&e.payload.reason==='addressed_stop'));
+  assert.equal(player.aborts,1);assert.equal(agent.speaking,false);
+  assert.equal(events.find(e=>e.type==='answer.interrupted').payload.reason,'spoken_pause');
   assert.equal(events.find(e=>e.type==='answer.interrupted').payload.heard,'十月目标是完成试点。');
   const b=await speakingAgent();
   b.agent.onContextEntry({text:'Nexus 我换个问题',startMs:Date.now()+1,endMs:Date.now(),final:true});

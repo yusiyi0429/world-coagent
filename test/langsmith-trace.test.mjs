@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {RunTree} from 'langsmith';
-import {FastSlowAgent} from '../../packages/meeting/src/fast-slow.mjs';
-import {createSlowBrain} from '../../packages/meeting/src/slow-brain.mjs';
-import {TurnTracer,createTracer,tracingConfig,uuid7,usageMetadata,modelRun} from '../../packages/meeting/src/langsmith-trace.mjs';
+import {FastSlowAgent} from '../packages/meeting/src/fast-slow.mjs';
+import {createSlowBrain} from '../packages/meeting/src/slow-brain.mjs';
+import {TurnTracer,createTracer,tracingConfig,uuid7,usageMetadata,modelRun} from '../packages/meeting/src/langsmith-trace.mjs';
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const allowed=new Set(['thread_id','logical_turn_id','attempt','scope','anon_user_id','agent_role']);
@@ -83,10 +83,10 @@ test('one question with a spoken supplement becomes one turn tree with named spa
   resolveSlow({supplement:true,speech:'A 的风险在交付周期。',chat:'1. 交付周期\n2. 预算',board:null,metrics:{model:'wangsu/gpt-6.1-sol'},
     trace:{model:'wangsu/gpt-6.1-sol',effort:'medium',instructions:'系统提示',input:'【本次问题】A 和 B 怎么取舍',usage,output:{supplement:true,speech:'A 的风险在交付周期。',chat:'1. 交付周期\n2. 预算',board:null}}});
   await wait(60);
-  assert.equal(chats.length,1);
   assert.equal(rt().queries.length,1,'supplement asked to speak');
   rt().reply('default','A 的风险在交付周期。','r2');
   await wait(30);
+  assert.equal(chats.length,1,'the full written version is posted once the supplement was spoken');
   assert.equal(tracer.turns.size,0,'turn closed after the supplement was spoken');
 
   const roots=[...client.runs.values()].filter(r=>r.name.startsWith('turn:'));
@@ -186,9 +186,11 @@ test('the tracer never throws into the agent, even when uploads fail',()=>{
 
 test('slow brain returns its real prompt and gateway usage for tracing, also on failure',async()=>{
   const usage={input_tokens:10,output_tokens:4,total_tokens:14};
-  const ok=createSlowBrain({key:'k',base:'http://127.0.0.1:1/v1',transport:async()=>({ok:true,json:async()=>({status:'completed',usage,output:[{type:'message',content:[{type:'output_text',text:'{"supplement":false,"speech":"","chat":"","board":null}'}]}]})})});
+  // The responses gateway streams server-sent events; the result arrives in response.completed.
+  const ok=createSlowBrain({key:'k',base:'http://127.0.0.1:1/v1',model:'wangsu/gpt-6.1-sol',
+    transport:async()=>new Response('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',usage,output:[{type:'message',content:[{type:'output_text',text:'{"supplement":false,"speech":"","chat":"","board":null}'}]}]}})+'\n\n')});
   const result=await ok({question:'谁负责'});
   assert.deepEqual(result.trace.usage,usage);assert.match(result.trace.input,/【本次问题】\n谁负责/);assert.equal(result.trace.output.supplement,false);
-  const bad=createSlowBrain({key:'k',base:'http://127.0.0.1:1/v1',transport:async()=>({ok:false,status:502})});
+  const bad=createSlowBrain({key:'k',base:'http://127.0.0.1:1/v1',model:'wangsu/gpt-6.1-sol',transport:async()=>({ok:false,status:502})});
   await assert.rejects(bad({question:'q'}),e=>e.code==='SLOW_HTTP_502'&&e.trace?.input.includes('q')&&e.trace.usage===undefined);
 });

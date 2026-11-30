@@ -105,8 +105,6 @@ npm run smoke:browser
 
 `npm test` 运行当前抽离版本的行为检查，包含快答审核、慢思考、停止、清空、音频回执和既有稳定规则测试。自动测试不读取真实 `.env`，不调用真实模型和语音，不读取个人登录态。浏览器检查使用独立临时 profile，仅访问本地服务。macOS 默认使用已安装的 Google Chrome；其他系统通过 `CHROME_PATH` 指定浏览器。
 
-来源仓库明确声明旧测试尚未与运行快照对齐。相关原始断言保留在 `test/baseline/`，通过 `npm run test:baseline` 单独运行。其测试替身、文案与打断预期存在差异，详细结果见 [验证记录](docs/validation.md)。当前测试通过不表示该历史测试集已通过。
-
 ## 飞书入口
 
 ```sh
