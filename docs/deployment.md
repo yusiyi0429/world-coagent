@@ -6,11 +6,17 @@
 
 ## 构建与启动
 
-基础镜像沿用已经包含 Chromium、字体、PulseAudio 和 lark-cli 的会中镜像。构建必须显式传入经批准的 `@sha256:` 不可变摘要；Dockerfile 不提供默认 tag，缺少批准摘要时构建应失败。构建前核对来源镜像 ID。构建上下文不包含 `.env`、登录态、业务数据库、测试记录或本地依赖。
+基础镜像包含 Chromium、虚拟显示、noVNC、字体、PulseAudio 和 lark-cli，由 `deployment/base.Dockerfile` 从公共镜像 `node:24.18.0-bookworm-slim` 构建。国内主机可加 `--build-arg APT_MIRROR=mirrors.aliyun.com`。
+
+```sh
+docker build -f deployment/base.Dockerfile -t registry.example/nexus-base:<date> deployment
+```
+
+推送后用它的摘要作为发布镜像的 `NEXUS_BASE_IMAGE`。发布构建必须显式传入经批准的 `@sha256:` 不可变摘要；Dockerfile 不提供默认 tag，缺少批准摘要时构建应失败。构建前核对来源镜像 ID。构建上下文不包含 `.env`、登录态、业务数据库、测试记录或本地依赖。
 
 ```sh
 docker build \
-  --build-arg NEXUS_BASE_IMAGE='registry.example/nexus-feishu-client@sha256:<approved-digest>' \
+  --build-arg NEXUS_BASE_IMAGE='registry.example/nexus-base@sha256:<approved-digest>' \
   --build-arg SOURCE_REVISION=<full-commit> \
   -t nexus-feishu-demo:<commit> .
 NEXUS_DEMO_IMAGE='registry.example/nexus-feishu-demo@sha256:<built-digest>' NEXUS_DEMO_DATA=<dedicated-data-directory> NEXUS_DEMO_ENV=<private-env-file> npm run release:check
