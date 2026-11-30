@@ -45,3 +45,7 @@ npm run check
 - [after-meeting/README.md](after-meeting/README.md)：会后事实回流
 
 真实会议、真实模型和语音都需要你自己的账号与凭证，配置项见 `runtime/feishu/.env.example`。
+
+## 许可证
+
+本仓库以 [MIT 许可证](LICENSE) 发布。`feishu-client/vendor/` 下打包的第三方代码和模型资源沿用各自的许可证，见该目录里的许可文件。
