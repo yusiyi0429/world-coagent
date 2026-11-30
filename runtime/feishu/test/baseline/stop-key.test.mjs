@@ -68,7 +68,7 @@ test('stop key when Nexus is quiet does nothing harmful; voice wake and "停" st
 });
 
 test('the helper and the control port speak the same stop action over the existing /ptt path',()=>{
-  const helper=readFileSync(new URL('../fixtures/legacy-ptt-source.txt',import.meta.url),'utf8');
+  const helper=readFileSync(new URL('../../apps/ptt-client/main.mjs',import.meta.url),'utf8');
   const main=readFileSync(new URL('../../apps/feishu/runtime.mjs',import.meta.url),'utf8');
   assert.match(helper,/send\('\/ptt',\{action:'stop'\}\)/);
   assert.match(helper,/paths:\['\/ptt','\/wake-mode'\]/,'no new relay path needed');

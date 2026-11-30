@@ -1,13 +1,13 @@
 // Nexus push-to-talk helper for the Mac that has the keyboard mic.
-//   node tools/nexus-ptt.mjs --learn        press the button once to see its key code
-//   node tools/nexus-ptt.mjs --key 105      hold the button to talk to Nexus, release to get the answer
-//   node tools/nexus-ptt.mjs --key 45 --mods ctrl --stop-key 46 --stop-mods ctrl
+//   node apps/ptt-client/main.mjs --learn        press the button once to see its key code
+//   node apps/ptt-client/main.mjs --key 105      hold the button to talk to Nexus, release to get the answer
+//   node apps/ptt-client/main.mjs --key 45 --mods ctrl --stop-key 46 --stop-mods ctrl
 //                                           ⌃N talks, ⌃M makes Nexus stop at once (the keyboard mic's ✗ button)
-//   node tools/nexus-ptt.mjs --install --key 45 --mods ctrl --stop-key 46 --stop-mods ctrl
+//   node apps/ptt-client/main.mjs --install --key 45 --mods ctrl --stop-key 46 --stop-mods ctrl
 //                                           run it in the background from login (macOS launchd); --uninstall removes it.
 //                                           As a service, calling the name stays on; a press switches to the button
 //                                           and 10 minutes without a press switches back.
-// The key tap (tools/ptt/KeyTap.swift) is compiled on first use into ~/.nexus-ptt/keytap.
+// The key tap (apps/ptt-client/KeyTap.swift) is compiled on first use into ~/.nexus-ptt/keytap.
 // Presses travel over the same SSH relay the watcher uses; nothing is exposed on the server.
 import {spawn,execFileSync} from 'node:child_process';
 import {existsSync,mkdirSync,statSync,writeFileSync,rmSync} from 'node:fs';
@@ -15,18 +15,18 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
-import {RelayTransport} from '../feishu-client/relay-transport.mjs';
-import {LABEL,buildPlist,createModeKeeper} from './ptt/service.mjs';
+import {RelayTransport} from './ssh-relay.mjs';
+import {LABEL,buildPlist,createModeKeeper} from './service.mjs';
 
 const args=process.argv.slice(2),learn=args.includes('--learn'),install=args.includes('--install'),uninstall=args.includes('--uninstall');
 const fromStdin=args.includes('--from-stdin'),keepVoice=args.includes('--keep-voice-wake');
 const keyIndex=args.indexOf('--key'),key=keyIndex>=0?args[keyIndex+1]:process.env.NEXUS_PTT_KEY;
 const option=name=>{const i=args.indexOf(name);return i>=0?args[i+1]||'':'';};
 const mods=option('--mods'),stopKey=option('--stop-key')||process.env.NEXUS_PTT_STOP_KEY||'',stopMods=option('--stop-mods');
-if(!learn&&!uninstall&&!/^\d{1,4}$/.test(key||'')||stopKey&&!/^\d{1,4}$/.test(stopKey)){console.error('用法：node tools/nexus-ptt.mjs --learn   或   node tools/nexus-ptt.mjs --key <键码> [--mods ctrl] [--stop-key <键码> --stop-mods ctrl]');process.exit(2);}
+if(!learn&&!uninstall&&!/^\d{1,4}$/.test(key||'')||stopKey&&!/^\d{1,4}$/.test(stopKey)){console.error('用法：node apps/ptt-client/main.mjs --learn   或   node apps/ptt-client/main.mjs --key <键码> [--mods ctrl] [--stop-key <键码> --stop-mods ctrl]');process.exit(2);}
 if(stopKey&&stopKey===key&&stopMods===mods){console.error('停止键不能和说话键相同');process.exit(2);}
 
-const source=fileURLToPath(new URL('./ptt/KeyTap.swift',import.meta.url)),dir=join(homedir(),'.nexus-ptt'),binary=join(dir,'keytap');
+const source=fileURLToPath(new URL('./KeyTap.swift',import.meta.url)),dir=join(homedir(),'.nexus-ptt'),binary=join(dir,'keytap');
 const keyArgs=['--key',key,...(mods?['--mods',mods]:[]),...(stopKey?['--stop-key',stopKey,...(stopMods?['--stop-mods',stopMods]:[])]:[])];
 const plistPath=join(homedir(),'Library','LaunchAgents',LABEL+'.plist'),domain='gui/'+process.getuid();
 const launchctl=(...a)=>{try{execFileSync('launchctl',a,{stdio:'ignore'});return true;}catch{return false;}};
@@ -41,7 +41,7 @@ if(install){
   // A key of its own (no passphrase, so it works right after a reboot). On the server it is limited to a forced
   // command that can only relay /ptt and /wake-mode: see ~/.nexus-ptt-relay.sh and authorized_keys there.
   const relayKey=join(dir,'relay_ed25519'),env=existsSync(relayKey)?{NEXUS_SSH_KEY:relayKey}:{};
-  writeFileSync(plistPath,buildPlist({keytap:binary,node:process.execPath,script:fileURLToPath(import.meta.url),args:keyArgs,workingDirectory:fileURLToPath(new URL('..',import.meta.url)),log,env}));
+  writeFileSync(plistPath,buildPlist({keytap:binary,node:process.execPath,script:fileURLToPath(import.meta.url),args:keyArgs,workingDirectory:fileURLToPath(new URL('.',import.meta.url)),log,env}));
   if(!env.NEXUS_SSH_KEY)console.log('提示：没有找到专用钥匙 '+relayKey+'，后台服务会用你的 SSH 钥匙；电脑重启后若钥匙有口令会连不上。');
   launchctl('bootout',domain+'/'+LABEL);
   if(!launchctl('bootstrap',domain,plistPath)){console.error('启动后台服务失败，请把这段输出发给 Claude。');process.exit(1);}

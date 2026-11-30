@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {buildPlist,createModeKeeper,LABEL} from '../tools/ptt/service.mjs';
+import {buildPlist,createModeKeeper,LABEL} from '../apps/ptt-client/service.mjs';
 
 test('login service: keytap is the launchd program and runs the helper as its child',()=>{
   const args=['--key','45','--mods','ctrl','--stop-key','46','--stop-mods','ctrl'];
@@ -43,10 +43,10 @@ test('a manual run keeps the old behaviour: push-to-talk while it runs, name wak
 test('the service carries the dedicated relay key, and the relay then offers only that key',async()=>{
   const plist=buildPlist({keytap:'/k',node:'/n',script:'/s',args:['--key','45'],workingDirectory:'/w',log:'/l',env:{NEXUS_SSH_KEY:'/Users/x/.nexus-ptt/relay_ed25519'}});
   assert.match(plist,/<key>NEXUS_SSH_KEY<\/key><string>\/Users\/x\/.nexus-ptt\/relay_ed25519<\/string>/);
-  const {RelayTransport}=await import('../feishu-client/relay-transport.mjs');
+  const {RelayTransport}=await import('../apps/ptt-client/ssh-relay.mjs');
   const {PassThrough}=await import('node:stream');const {EventEmitter}=await import('node:events');
   const argsFor=key=>{const saved=process.env.NEXUS_SSH_KEY;if(key)process.env.NEXUS_SSH_KEY=key;else delete process.env.NEXUS_SSH_KEY;
-    let got;const r=new RelayTransport({paths:['/ptt'],spawnProcess:(cmd,a)=>{got=a;const c=new EventEmitter();c.stdin=new PassThrough();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};return c;}});
+    let got;const r=new RelayTransport({target:'deploy@relay.test',paths:['/ptt'],spawnProcess:(cmd,a)=>{got=a;const c=new EventEmitter();c.stdin=new PassThrough();c.stdout=new PassThrough();c.stderr=new PassThrough();c.kill=()=>{};return c;}});
     r.connect();r.close();if(saved===undefined)delete process.env.NEXUS_SSH_KEY;else process.env.NEXUS_SSH_KEY=saved;return got;};
   const dedicated=argsFor('/Users/x/.nexus-ptt/relay_ed25519');
   assert.equal(dedicated[dedicated.indexOf('-i')+1],'/Users/x/.nexus-ptt/relay_ed25519');
