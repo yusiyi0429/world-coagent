@@ -1,16 +1,22 @@
-import { SaxesParser } from 'saxes';
+import { SaxesParser, type SaxesTagNS } from 'saxes';
+import type { Unzipped } from 'fflate';
 
 const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
-export const spreadsheetPart = (name) =>
+export const spreadsheetPart = (name: string) =>
   /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[\w.-]+\.xml)$/u.test(name);
 
-export function readSpreadsheet(entries, { maxSheets, maxText }) {
-  const names = [];
-  const paths = new Map();
-  const strings = [];
+export type ExtractedUnits = { units: string[]; incomplete: boolean };
+
+export function readSpreadsheet(
+  entries: Unzipped,
+  { maxSheets, maxText }: { maxSheets: number; maxText: number },
+): ExtractedUnits {
+  const names: { name: string; id: string | undefined }[] = [];
+  const paths = new Map<string | undefined, string>();
+  const strings: string[] = [];
   readXml(entries['xl/workbook.xml'], SHEET_NS, {
     open(node) {
       if (node.local !== 'sheet' || !['', 'visible'].includes(attribute(node, 'state'))) return;
@@ -45,11 +51,12 @@ export function readSpreadsheet(entries, { maxSheets, maxText }) {
     });
   }
 
-  const units = [];
+  const units: string[] = [];
   let incomplete = names.length > maxSheets;
   let remaining = maxText;
   for (const sheet of names.slice(0, maxSheets)) {
-    const bytes = entries[paths.get(sheet.id)];
+    const path = paths.get(sheet.id);
+    const bytes = path === undefined ? undefined : entries[path];
     if (!bytes) {
       incomplete = true;
       continue;
@@ -68,13 +75,19 @@ export function readSpreadsheet(entries, { maxSheets, maxText }) {
   return { units, incomplete };
 }
 
-function attribute(node, name) {
+function attribute(node: SaxesTagNS, name: string) {
   return node.attributes[name]?.value || '';
 }
 
-function readXml(bytes, namespace, handlers) {
+type XmlHandlers = {
+  open?: (node: SaxesTagNS) => void;
+  text?: (value: string, parent: string) => void;
+  close?: (node: SaxesTagNS) => void;
+};
+
+function readXml(bytes: Uint8Array | undefined, namespace: string, handlers: XmlHandlers) {
   const parser = new SaxesParser({ xmlns: true });
-  const stack = [];
+  const stack: SaxesTagNS[] = [];
   parser.on('doctype', () => {
     throw Error('Unsupported XML doctype');
   });
@@ -82,7 +95,7 @@ function readXml(bytes, namespace, handlers) {
     stack.push(node);
     if (node.uri === namespace) handlers.open?.(node);
   });
-  const append = (value) => {
+  const append = (value: string) => {
     const current = stack.at(-1);
     if (current?.uri === namespace && !stack.some((node) => node.local === 'rPh')) {
       handlers.text?.(value, current.local);
@@ -97,8 +110,10 @@ function readXml(bytes, namespace, handlers) {
   parser.write(new TextDecoder().decode(bytes)).close();
 }
 
-function readSheet(bytes, strings, budget) {
-  let cell;
+type Cell = { address: string; type: string; styled: boolean | string; raw: string; formula: boolean };
+
+function readSheet(bytes: Uint8Array, strings: string[], budget: number) {
+  let cell: Cell | null | undefined;
   let body = '';
   let separator = '';
   let incomplete = false;
@@ -137,12 +152,12 @@ function readSheet(bytes, strings, budget) {
   return { body, incomplete };
 }
 
-function displayCell(cell, strings) {
+function displayCell(cell: Cell, strings: string[]) {
   const { raw, type, styled, formula } = cell;
   if (!raw) return formula ? null : '';
-  let value = raw;
+  let value: string | undefined = raw;
   if (type === 's') value = /^\d+$/u.test(raw) ? strings[Number(raw)] : undefined;
-  if (type === 'b') value = { 0: '否', 1: '是' }[raw];
+  if (type === 'b') value = ({ 0: '否', 1: '是' } as Record<string, string>)[raw];
   if (type === 'e' || value === undefined) return null;
   if ((!type || type === 'n') && styled) value += '（未套用显示格式）';
   if (formula) value += '（公式缓存值）';

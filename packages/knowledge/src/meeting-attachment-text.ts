@@ -2,16 +2,24 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import { SaxesParser } from 'saxes';
-import { readSpreadsheet, spreadsheetPart } from './meeting-attachment-spreadsheet.mjs';
+import { type ExtractedUnits, readSpreadsheet, spreadsheetPart } from './meeting-attachment-spreadsheet.ts';
+
+export type AttachmentText = { text: string; truncated: boolean };
+type WorkerReply = { ok: true; result: AttachmentText } | { ok: false };
 
 const MAX_TEXT = 14_000;
 const MAX_XML_BYTES = 12 * 1024 * 1024;
 const MAX_PAGES = 50;
 const PARSE_TIMEOUT_MS = 8_000;
 
-export const attachmentFormat = (name) => /\.(docx|pptx|xlsx|pdf)$/iu.exec(name || '')?.[1].toLowerCase() || null;
+export const attachmentFormat = (name: string | null | undefined) =>
+  /\.(docx|pptx|xlsx|pdf)$/iu.exec(name || '')?.[1].toLowerCase() || null;
 
-export function extractAttachmentText(bytes, format, { signal } = {}) {
+export function extractAttachmentText(
+  bytes: Uint8Array,
+  format: string | null,
+  { signal }: { signal?: AbortSignal | undefined } = {},
+): Promise<AttachmentText> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
@@ -19,17 +27,17 @@ export function extractAttachmentText(bytes, format, { signal } = {}) {
       workerData: { bytes, format },
       resourceLimits: { maxOldGenerationSizeMb: 128 },
     });
-    const finish = (error, result) => {
+    const finish = (error: unknown, result?: AttachmentText) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       void worker.terminate();
       if (error) reject(error);
-      else resolve(result);
+      else resolve(result as AttachmentText);
     };
-    const abort = () => finish(signal.reason);
+    const abort = () => finish(signal?.reason);
     const timer = setTimeout(() => finish(Error('Attachment parser timed out')), PARSE_TIMEOUT_MS);
     signal?.addEventListener('abort', abort, { once: true });
-    worker.once('message', (message) =>
+    worker.once('message', (message: WorkerReply) =>
       message.ok ? finish(null, message.result) : finish(Error('Unsupported or unreadable attachment')),
     );
     worker.once('error', finish);
@@ -37,11 +45,11 @@ export function extractAttachmentText(bytes, format, { signal } = {}) {
   });
 }
 
-function xmlParagraphs(bytes, namespace) {
+function xmlParagraphs(bytes: Uint8Array, namespace: string) {
   const parser = new SaxesParser({ xmlns: true });
   let paragraph = '',
     inText = false;
-  const paragraphs = [];
+  const paragraphs: string[] = [];
   parser.on('doctype', () => {
     throw Error('Unsupported XML doctype');
   });
@@ -65,12 +73,12 @@ function xmlParagraphs(bytes, namespace) {
   return paragraphs.join('\n');
 }
 
-function readOffice(bytes, format) {
+function readOffice(bytes: Uint8Array, format: string): ExtractedUnits {
   const word = format === 'docx';
   const eligible =
     format === 'xlsx'
       ? spreadsheetPart
-      : (name) => (word ? name === 'word/document.xml' : /^ppt\/slides\/slide\d+\.xml$/u.test(name));
+      : (name: string) => (word ? name === 'word/document.xml' : /^ppt\/slides\/slide\d+\.xml$/u.test(name));
   let total = 0;
   const entries = unzipSync(bytes, {
     filter: (entry) => {
@@ -87,21 +95,20 @@ function readOffice(bytes, format) {
     : 'http://schemas.openxmlformats.org/drawingml/2006/main';
   const units = names.slice(0, MAX_PAGES).map((name) => {
     const body = xmlParagraphs(entries[name], namespace);
-    return body && (word ? body : '第 ' + name.match(/slide(\d+)/u)[1] + ' 张幻灯片\n' + body);
+    return body && (word ? body : '第 ' + name.match(/slide(\d+)/u)?.[1] + ' 张幻灯片\n' + body);
   });
   return { units, incomplete: names.length > MAX_PAGES || units.some((body) => !body) };
 }
 
-async function readPdf(bytes) {
+async function readPdf(bytes: Uint8Array): Promise<ExtractedUnits> {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const packageRoot = import.meta.resolve('pdfjs-dist/package.json');
-  const asset = (name) => fileURLToPath(new URL(name + '/', packageRoot));
+  const asset = (name: string) => fileURLToPath(new URL(name + '/', packageRoot));
   const loading = getDocument({
     data: new Uint8Array(bytes),
     disableFontFace: true,
     useSystemFonts: false,
     enableXfa: false,
-    isEvalSupported: false,
     useWorkerFetch: false,
     cMapUrl: asset('cmaps'),
     standardFontDataUrl: asset('standard_fonts'),
@@ -109,11 +116,11 @@ async function readPdf(bytes) {
   });
   try {
     const document = await loading.promise;
-    const units = [];
+    const units: string[] = [];
     for (let number = 1; number <= Math.min(MAX_PAGES, document.numPages); number++) {
       const page = await document.getPage(number);
       const body = (await page.getTextContent()).items
-        .map((item) => item.str || '')
+        .map((item) => ('str' in item ? item.str || '' : ''))
         .join(' ')
         .trim();
       units.push(body && '第 ' + number + ' 页\n' + body);
@@ -125,7 +132,7 @@ async function readPdf(bytes) {
   }
 }
 
-async function parse(bytes, format) {
+async function parse(bytes: Uint8Array, format: string) {
   if (format === 'pdf' && !new TextDecoder().decode(bytes.subarray(0, 8)).startsWith('%PDF-'))
     throw Error('Invalid PDF header');
   const { units, incomplete } = format === 'pdf' ? await readPdf(bytes) : readOffice(bytes, format);
@@ -136,8 +143,9 @@ async function parse(bytes, format) {
 
 if (!isMainThread) {
   try {
-    parentPort.postMessage({ ok: true, result: await parse(workerData.bytes, workerData.format) });
+    const { bytes, format } = workerData as { bytes: Uint8Array; format: string };
+    parentPort?.postMessage({ ok: true, result: await parse(bytes, format) } satisfies WorkerReply);
   } catch {
-    parentPort.postMessage({ ok: false });
+    parentPort?.postMessage({ ok: false } satisfies WorkerReply);
   }
 }

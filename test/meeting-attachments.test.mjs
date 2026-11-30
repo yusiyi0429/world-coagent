@@ -75,7 +75,7 @@ test('attachment reader rejects unbound or unsupported files before downloading'
   }
 });
 
-import { extractAttachmentText } from '../packages/knowledge/src/meeting-attachment-text.mjs';
+import { extractAttachmentText } from '../packages/knowledge/src/meeting-attachment-text.ts';
 
 test('PowerPoint retains slide positions and never substitutes a filename for empty content', async () => {
   const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { attachmentFormat, extractAttachmentText } from './meeting-attachment-text.mjs';
+import { attachmentFormat, extractAttachmentText } from './meeting-attachment-text.ts';
 const execute = promisify(execFile),
   hash = (text) => createHash('sha256').update(text).digest('hex');
 const tokenPattern = /^[A-Za-z0-9_-]{5,128}$/;
