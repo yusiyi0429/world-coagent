@@ -25,19 +25,19 @@ export async function settlePreparedSpeech(agent) {
 }
 
 export function receiveAsrInfo(agent, payload) {
-  agent.onAsrInfo(payload);
+  agent.intake.onAsrInfo(payload);
 }
 
 export function receiveAsr(agent, payload) {
-  agent.onAsr(payload);
+  agent.intake.onAsr(payload);
 }
 
 export function receiveAsrEnded(agent) {
-  agent.onAsrEnded();
+  agent.intake.onAsrEnded();
 }
 
 export function isPttHeld(agent) {
-  return agent.pttHeld;
+  return agent.intake.pttHeld;
 }
 
 export function bufferedAudioFrames(agent) {
@@ -45,11 +45,11 @@ export function bufferedAudioFrames(agent) {
 }
 
 export function openQuestionWindow(agent, at, reason) {
-  return agent.openWindow(at, reason);
+  return agent.intake.openWindow(at, reason);
 }
 
 export function interceptQuestionWindow(agent, openWindow) {
-  agent.openWindow = openWindow;
+  agent.intake.openWindow = openWindow;
 }
 
 export function prefetchedRetrieval(agent) {

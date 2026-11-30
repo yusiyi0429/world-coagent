@@ -12,7 +12,7 @@ import {
 } from './briefing.mjs';
 import { briefAgeSec, briefSource } from './standing-brief.mjs';
 import { ClientEvent } from './realtime-dialog.mjs';
-import { BargeInDetector, fillerOnly, spokenChars } from './barge-in.mjs';
+import { BargeInDetector, spokenChars } from './barge-in.mjs';
 import { correctTerms } from './glossary.mjs';
 import { personaPrompt } from './persona.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
@@ -37,75 +37,12 @@ import { abortable } from '@nexus/session/abortable.mjs';
 // Nexus's first second is not barge-in. Calling the name, "停", the button and the stop key
 // still work as before. An interrupted answer is recorded as only what was heard.
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const defaultWakeNames = [
-  'Nexus',
-  'Nex us',
-  '奈克瑟斯',
-  '奈克斯',
-  '内克萨斯',
-  '内克瑟斯',
-  '奈克萨斯',
-  '内克斯',
-  '耐克瑟斯',
-  '耐克斯',
-];
 const pauseSpeechOnly = /^(?:先别说|先不说|先不讲|别说了|停|停一下|停下|先停|可以了|好了好了?|stop)(?:吧|啊|哈)?$/iu;
 const resumePreviousOnly = /^(?:请)?(?:你|您)?(?:继续|接着)(?:说|讲|回答)?(?:吧|啊|一下)?$/u;
 // A whole question that only withdraws ("算了", "不用了") is a stop, not a question.
 // The room asks Nexus to hold back what it was about to add (replay C10).
 // Only phrases that clearly tell Nexus to hold it (user 10-26): "等一下/等等/稍等" are everyday talk between people.
 const holdBackWords = /^(?:先不展开|不用展开|别展开|先不说|先别说|先不讲|别说了|不用说了|这题算了)(?:吧|啊|哈)?$/u;
-// Mic-check talk before the real question ("开了吗？能说了，可以说了"), dropped before judging the question (replay C25).
-const micCheck =
-  /(?:^|[，,。？?！!\s])(?:喂+|开了吗|开了没|能说了吗?|可以说了吗?|听得到吗|听得见吗|能听到吗|能听见吗|试一下|测试一下|有声音吗)(?=[，,。？?！!\s]|$)/gu;
-const fillers = /^[呃嗯啊哦额唉哎诶,，。\s]+|[呃嗯啊哦额,，。\s]+$/gu;
-// Calling on Nexus to speak (its hand is up): "你说", "请讲", "说说看".
-const callOn = /^(?:你说|你来说|说吧|说说|说说看|请讲|请说|你讲|讲吧|你讲讲)(?:吧|啊|一下)?$/u;
-// Only used with a queued raised hand and an explicitly captured question.
-// Repeated invitations and embedded vocatives are turn-taking, not new topics.
-export function handInvitation(text, { wake = new RegExp(defaultWakeNames.map(escape).join('|'), 'i') } = {}) {
-  const normalized = String(text || '')
-    .normalize('NFKC')
-    .replace(new RegExp(wake.source, 'giu'), '')
-    .replace(/\b(?:next|nexxus)\b/giu, '');
-  const value = normalized.replace(/[\s\p{P}]/gu, '').replace(/^(?:好的|好|那个|那么|嗯|啊|那|来)+/u, '');
-  if (!value || value.length > 60) return false;
-  // Compose complete invitations without allowing a business clause to disappear.
-  const clauses = normalized
-    .split(/[，,。?？!！;；：:]/u)
-    .map((s) => s.trim())
-    .filter((s) => s && !fillerOnly.test(s));
-  if (clauses.length > 1 && clauses.length <= 6 && clauses.every((s) => handInvitation(s, { wake }))) return true;
-  if (
-    callOn.test(value) ||
-    /^(?:(?:请)?(?:你|您)?(?:来)?(?:继续|接着)?(?:说说看|说说|讲讲|说|讲|补充)(?:一下|说|讲|吧|啊|呀|呗)?){1,5}$/u.test(
-      value,
-    )
-  )
-    return true;
-  if (
-    /^(?:请|麻烦)?(?:你|您)?(?:先|继续|接着|来)?(?:说说|讲讲|说|讲|补充)(?:一下|完|下去)?(?:你的想法|刚才的内容|刚才想说的)?(?:吧|啊|呀|呗)?$/u.test(
-      value,
-    )
-  )
-    return true;
-  if (/^(?:请)?(?:你|您)?(?:先)?(?:继续|接着)(?:刚才的)?(?:说|讲)(?:完|下去|一下)?(?:吧|啊|呀)?$/u.test(value))
-    return true;
-  const body = value.replace(
-    /^(?:(?:我)?看(?:到|见)?(?:你|您)|(?:你|您)?(?:刚才|刚刚)?)(?:刚才|刚刚)?举手了?[，,]?/u,
-    '',
-  );
-  return (
-    /^(?:你|您)?(?:刚才|刚刚|现在)?(?:举手了?)?(?:是)?(?:想|要|准备|打算)(?:说|讲|补充)(?:点|些|一下)?(?:什么|啥)(?:内容|事情|意见|想法)?(?:来着|的|吗|呢|啊|呀|吧)*$/u.test(
-      body,
-    ) ||
-    /^(?:你|您)?(?:刚才|刚刚|现在)?(?:有)?(?:什么|啥)(?:想|要)?(?:说|讲|补充)(?:的|内容|意见)?(?:吗|呢|啊|呀)*$/u.test(
-      body,
-    ) ||
-    /^(?:你|您)?(?:刚才|刚刚)?(?:举手)(?:是)?(?:想)?(?:干嘛|干什么|为什么|为啥)(?:呢|啊|呀|吗)*$/u.test(body)
-  );
-}
 const withdrawOnly = /^(?:(?:这|本)(?:一)?题(?:就)?算了|取消(?:这|本)(?:一)?题|算了|不用了|不用说了)(?:吧|啊|哈)?$/iu;
 // Which questions the fast mouth answers in full, and which it leaves to the slow brain after one sentence.
 // Turned around on 10/22 pm (CEO/HR meetings: "快嘴说的比较浅，没有什么观点"): only a clear fact lookup gets the
@@ -225,6 +162,7 @@ import { Interruption } from './dialogue/interruption.ts';
 import { PlayedRecord } from './dialogue/played-record.ts';
 import { AudioCapture } from './dialogue/audio-capture.ts';
 import { Prefetch } from './dialogue/prefetch.ts';
+import { QuestionIntake, defaultWakeNames, handInvitation, micCheckFragment } from './dialogue/question-intake.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -314,7 +252,6 @@ export class FastSlowAgent {
       earlierEveryMs,
       slowTranscriptChars,
       slowPadAfterMs,
-      pttRejoinMs,
       closer,
       closerTimeoutMs,
       checkWaitMs,
@@ -324,11 +261,7 @@ export class FastSlowAgent {
       followUpWindowMs,
       maxSlowRunning,
       onChat,
-      wakeMode: wakeMode === 'ptt' ? 'ptt' : 'voice',
-      pttTailMs,
-      pttEndWaitMs,
       visualGen,
-      incompleteWaitMs,
       createRealtime,
       player,
       retrieve,
@@ -340,25 +273,62 @@ export class FastSlowAgent {
       onEvent,
       onBoard,
       clock,
-      followUpMs,
-      continuationGraceMs,
       firstAudioTimeoutMs,
       retrievalTimeoutMs,
       slowQuietMs,
       slowMaxWaitMs,
       timers,
     });
-    this.wake = new RegExp('(?:' + wakeNames.map(escape).join('|') + ')', 'i');
-    // The realtime model's own ASR often hears the name as Access/Excess; strip those too.
-    this.leadingName = new RegExp(
-      '^[\\s\\p{P}]*(?:' +
-        [...wakeNames, 'Access', 'Excess', 'Next is', 'Nexxus'].map(escape).join('|') +
-        ')[\\s\\p{P}]*',
-      'iu',
-    );
     this.capture = new AudioCapture({ ringMs, prerollMs, voiceThreshold }, () => this.clock());
-    this.feeding = false;
-    this.lastWakeStart = -Infinity;
+    this.prefetch = new Prefetch({
+      setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+      clearTimeout: (timer) => this.timers.clearTimeout(timer),
+      blocked: () => Boolean(this.slowQueue.raisedItem()) || this.calledTurnPending(),
+      companyAvailable: () => this.companyAvailable(),
+      retrieve: (query, options) => this.retrieve(query, options),
+      query: (text) => this.intake.stripWake(text),
+    });
+    this.intake = new QuestionIntake(
+      {
+        wakeNames,
+        wakeMode,
+        followUpMs,
+        continuationGraceMs,
+        incompleteWaitMs,
+        pttTailMs,
+        pttEndWaitMs,
+        pttRejoinMs,
+      },
+      {
+        clock: () => this.clock(),
+        emit: (type, payload) => this.emit(type, payload),
+        showBoard: (patch) => this.onBoard(patch),
+        setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+        clearTimeout: (timer) => this.timers.clearTimeout(timer),
+        isRunning: () => this.running,
+        connect: () => this.ensure(),
+        realtime: () => this.rt,
+        floor: () => ({ speaking: this.speaking, turn: this.turn }),
+        countWake: () => this.metrics.wakes++,
+        syncBarge: () => this.interruption.sync(),
+        supersede: (reason) => this.supersede(reason),
+        holdCalledBeforeAudio: () => this.holdCalledBeforeAudio(),
+        resumeCalledTurn: () => this.resumeCalledTurn(),
+        ask: (question, options) =>
+          this.handleQuestion(question, options).catch((error) => {
+            this.emit('answer.error', {
+              code: error.code || 'ANSWER_FAILED',
+              message: String(error.message).slice(0, 200),
+            });
+            this.failTurn('ANSWER_FAILED');
+          }),
+        speakFallback: (text) => this.speakFallback?.(text).catch(() => {}),
+        capture: this.capture,
+        prefetch: this.prefetch,
+        raisedItem: () => this.slowQueue.raisedItem(),
+        speakRaised: () => this.slowQueue.speakRaised(),
+      },
+    );
     this.contextGeneration = 0;
     this.realtimeGeneration = 0;
     this.fastReadiness = fastReadiness;
@@ -380,7 +350,7 @@ export class FastSlowAgent {
         setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
         clearTimeout: (timer) => this.timers.clearTimeout(timer),
         player: () => this.player,
-        floor: () => ({ speaking: this.speaking, feeding: this.feeding, turn: this.turn }),
+        floor: () => ({ speaking: this.speaking, feeding: this.intake.feeding, turn: this.turn }),
         countDuck: () => this.metrics.ducks++,
         playedSamples: (turn) => this.playedSamples(turn),
         takeFloor: (segment) => this.beginInterjection(segment),
@@ -420,11 +390,11 @@ export class FastSlowAgent {
         floor: () => ({
           speaking: this.speaking,
           turn: this.turn,
-          feeding: this.feeding,
-          heard: this.heard,
+          feeding: this.intake.feeding,
+          heard: this.intake.heard,
           bargeActive: this.interruption.hasActiveSegment(),
-          pttHeld: this.pttHeld,
-          pttWindow: this.pttWindow,
+          pttHeld: this.intake.pttHeld,
+          pttWindow: this.intake.pttWindow,
           lastVoiceAt: this.capture.lastVoiceAt,
           floorTakenAt: this.floorTakenAt,
         }),
@@ -459,14 +429,6 @@ export class FastSlowAgent {
       ducks: 0,
       bargeIns: 0,
     };
-    this.prefetch = new Prefetch({
-      setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
-      clearTimeout: (timer) => this.timers.clearTimeout(timer),
-      blocked: () => Boolean(this.slowQueue.raisedItem()) || this.calledTurnPending(),
-      companyAvailable: () => this.companyAvailable(),
-      retrieve: (query, options) => this.retrieve(query, options),
-      query: (text) => this.stripWake(text),
-    });
     this.played = new PlayedRecord({
       clock: () => this.clock(),
       emit: (type, payload) => this.emit(type, payload),
@@ -585,9 +547,9 @@ export class FastSlowAgent {
       rt.on(event, (...args) => {
         if (generation === this.realtimeGeneration) listener(...args);
       });
-    on('asrInfo', (p) => this.onAsrInfo(p));
-    on('asr', (p) => this.onAsr(p));
-    on('asrEnded', () => this.onAsrEnded());
+    on('asrInfo', (p) => this.intake.onAsrInfo(p));
+    on('asr', (p) => this.intake.onAsr(p));
+    on('asrEnded', () => this.intake.onAsrEnded());
     on('sentenceStart', (p) => this.onSentenceStart(p));
     on('audio', (buf) => this.onAudio(buf));
     on('ttsEnded', (p) => this.onTtsEnded(p));
@@ -667,112 +629,43 @@ export class FastSlowAgent {
   }
 
   // ---------- push to talk ----------
-  // Wake mode 'ptt': only a held button (keyboard mic) sends speech to Nexus. The name, the
-  // follow-up window and the after-wake window are all off; Nexus keeps listening for context.
-  // Release ends the question at once: after a short tail (the meeting audio arrives late) the
-  // model is fed silence so its end-of-speech fires, and the answer starts without a grace wait.
-  setWakeMode(mode) {
-    const next = mode === 'ptt' ? 'ptt' : 'voice';
-    if (next === this.wakeMode) return this.wakeMode;
-    this.wakeMode = next;
-    this.pttHeld = false;
-    this.pttCutAt = null;
-    this.timers.clearTimeout(this.pttTimer);
-    if (next === 'ptt' && this.feeding) this.closeWindow('mode_changed');
-    this.emit('wake_mode', { mode: next });
-    return next;
+  get wakeMode() {
+    return this.intake.wakeMode;
   }
-  byButton() {
-    return this.wakeMode === 'ptt' || Boolean(this.pttWindow);
+  get feeding() {
+    return this.intake.feeding;
+  }
+  get heard() {
+    return this.intake.heard;
+  }
+  get pttHeld() {
+    return this.intake.pttHeld;
+  }
+  setWakeMode(mode) {
+    return this.intake.setWakeMode(mode);
   }
   pttDown() {
-    // The button works at any time, also while calling the name works (user's choice 2026-10-21).
-    if (this.pttHeld) return false;
-    const now = this.clock();
-    // A release followed within pttRejoinMs by a press is the key bouncing while held (CEO meeting
-    // 2026-10-22: 20+ "up, 3 ms, down" pairs cut a 33 s question to its last half sentence): keep going.
-    if (this.pttWindow && this.feeding && now - (this.pttUpAt ?? -Infinity) < this.pttRejoinMs) {
-      this.pttHeld = true;
-      this.pttCutAt = null;
-      this.timers.clearTimeout(this.pttTimer);
-      this.onBoard({ phase: 'hearing', label: '可以说了' });
-      this.emit('ptt.rejoined', { gapMs: now - this.pttUpAt });
-      return true;
-    }
-    this.pttHeld = true;
-    this.pttCutAt = null;
-    this.timers.clearTimeout(this.pttTimer);
-    // Pressing while Nexus talks is an interruption: stop and listen.
-    if (!this.holdCalledBeforeAudio() && (this.speaking || (this.turn && !this.turn.done)))
-      this.supersede('interrupted_by_ptt');
-    this.pendingQuestion = null;
-    this.continuationPrefix = null;
-    this.mergeCount = 0;
-    this.timers.clearTimeout(this.pendingTimer);
-    this.timers.clearTimeout(this.graceTimer);
-    if (this.feeding) this.closeWindow('ptt_restart');
-    this.metrics.wakes++;
-    this.wakeAt = now;
-    this.lastWakeStart = now;
-    this.onBoard({ clearAnswer: true, phase: 'hearing', label: '可以说了' });
-    this.emit('ptt.down', {});
-    this.pttWindow = true;
-    this.openWindow(now, 'ptt');
-    return true;
+    return this.intake.pttDown();
   }
   pttUp() {
-    if (!this.pttHeld) return false;
-    this.pttHeld = false;
-    const now = this.clock();
-    this.pttCutAt = now + this.pttTailMs;
-    this.pttUpAt = now;
-    this.onBoard({ phase: 'thinking', label: '正在思考' });
-    this.emit('ptt.up', { heldMs: now - (this.wakeAt || now) });
-    this.timers.clearTimeout(this.pttTimer);
-    this.pttTimer = this.timers.setTimeout(() => this.pttFinish(), this.pttTailMs + this.pttEndWaitMs);
-    // A question already judged complete while the button was held starts once the tail is in.
-    this.timers.setTimeout(() => {
-      if (
-        this.pttUpAt === now &&
-        this.pttCutAt !== null &&
-        !this.pttHeld &&
-        this.pendingQuestion &&
-        !this.heardSinceEnd
-      )
-        this.pttStart?.();
-    }, this.pttTailMs);
-    return true;
-  }
-  pttFinish() {
-    if (this.pttHeld || !this.feeding) return;
-    if (this.pendingQuestion && this.pttStart) {
-      this.pttStart();
-      return;
-    }
-    if (this.turn?.callHold) {
-      this.closeWindow(this.heard ? 'ptt_unfinished' : 'ptt_no_speech');
-      if (this.heard) this.supersede('ptt_unfinished');
-      else this.resumeCalledTurn();
-      return;
-    }
-    if (!this.turn || this.turn.done) {
-      const empty = !this.heard;
-      this.closeWindow(empty ? 'ptt_no_speech' : 'ptt_unfinished');
-      if (empty) this.slowQueue.speakRaised();
-    }
+    return this.intake.pttUp();
   }
   hush(reason = 'stop_key') {
     const turn = this.turn;
     const answerId = turn?.parentId ?? turn?.id ?? this.slowQueue.items()[0]?.job.answerId;
     const active = Boolean(
-      this.speaking || (turn && !turn.done) || this.slowQueue.items().length || this.slowJobs.size || this.feeding,
+      this.speaking ||
+        (turn && !turn.done) ||
+        this.slowQueue.items().length ||
+        this.slowJobs.size ||
+        this.intake.feeding,
     );
     const origin = turn?.item?.job.turn ?? turn;
     const question = origin?.body ?? turn?.question;
     if (active && question && this.canUseAnswer(origin, turn?.item?.job.inputSources)) {
       this.played.notePause(question, origin, turn?.item?.job.inputSources);
     }
-    this.discardCapture(reason);
+    this.intake.discard(reason);
     this.timers.clearTimeout(this.firstAudioTimer);
     this.slowQueue.clearRetry();
     if (turn) {
@@ -808,119 +701,16 @@ export class FastSlowAgent {
     this.slowQueue.trySpeak();
     return active;
   }
-  discardCapture(reason) {
-    this.pttHeld = false;
-    this.pttCutAt = null;
-    this.pttStart = null;
-    this.pendingQuestion = null;
-    this.continuationPrefix = null;
-    this.mergeCount = 0;
-    this.graceUntil = 0;
-    for (const timer of [this.pttTimer, this.pendingTimer, this.graceTimer]) {
-      this.timers.clearTimeout(timer);
-    }
-    this.prefetch.abort();
-    if (this.feeding) this.closeWindow(reason);
-  }
   // ---------- meeting audio ----------
   pushAudio(pcm, at = this.clock()) {
-    this.capture.push(pcm, at);
-    if (this.feeding) this.pump();
+    this.intake.hearAudio(pcm, at);
   }
   // Raw meeting audio in small chunks (lower latency than the 200 ms frames) for barge-in.
   pushVoice(pcm) {
     this.interruption.pushVoice(pcm);
   }
-  pump() {
-    const rt = this.rt;
-    if (!rt?.ready) return;
-    try {
-      this.capture.feed(rt, this.pttCutAt);
-    } catch (error) {
-      this.emit('realtime.audio_failed', { code: error.code || 'REALTIME_AUDIO_FAILED' });
-      this.closeWindow('audio_failed');
-    }
-  }
-  async openWindow(fromMs, reason) {
-    if (!this.running) return;
-    if (this.feeding) {
-      this.armFollowUp();
-      return;
-    }
-    if (reason !== 'ptt') this.pttCutAt = null;
-    const captureToken = Symbol();
-    this.captureToken = captureToken;
-    this.feeding = true;
-    this.capture.startFeed(fromMs);
-    this.heard = false;
-    this.liveQuestion = '';
-    this.interruption.sync();
-    this.armFollowUp();
-    this.emit('window.opened', { reason });
-    if (reason === 'wake') this.onBoard({ phase: 'hearing', label: '在听，请说' });
-    try {
-      await this.ensure();
-      if (this.captureToken === captureToken) this.pump();
-    } catch {
-      if (this.captureToken !== captureToken) return;
-      this.closeWindow('realtime_unavailable');
-      this.speakFallback?.('语音通道暂时没接上，请稍后再试。').catch(() => {});
-    }
-  }
-  armFollowUp() {
-    this.timers.clearTimeout(this.followTimer);
-    if (this.byButton()) return;
-    this.followTimer = this.timers.setTimeout(() => {
-      if (this.feeding && !this.heard) this.closeWindow('no_question');
-    }, this.followUpMs);
-  }
-  closeWindow(reason) {
-    // The button's cut-off (silence after release) belongs to that question only: never to the next window.
-    if (!this.feeding) return;
-    this.captureToken = null;
-    this.feeding = false;
-    this.pttWindow = false;
-    this.pttCutAt = null;
-    this.timers.clearTimeout(this.followTimer);
-    this.interruption.sync();
-    this.emit('window.closed', { reason });
-    if (reason === 'realtime_unavailable' || reason === 'audio_failed') {
-      this.pttHeld = false;
-      this.timers.clearTimeout(this.pttTimer);
-      this.onBoard({ clearAnswer: true, phase: 'error', label: '语音暂未接通' });
-    } else if (['no_question', 'ptt_no_speech', 'ptt_unfinished'].includes(reason) && !this.speaking) {
-      this.onBoard({ clearAnswer: true, phase: 'listening', label: '继续听会' });
-    }
-  }
-
-  // Context transcripts (continuous Volcano ASR of the whole meeting) drive wake-up.
-  // Calling Nexus = the name leads the utterance (after fillers) or closes it ("你怎么看，Nexus？").
-  // Talking about Nexus ("比如说 Nexus 会……") is not a call.
-  // Only fillers, greetings or "我想问一下" may precede a leading name: "我把 Nexus 拉进来" is a description.
-  // A trailing name counts only on a finished utterance whose body reads as a question or request,
-  // because a streaming partial ("我把 Nexus…") momentarily ends with the name.
-  addressed(text, { final = true } = {}) {
-    const m = String(text).match(this.wake);
-    if (!m) return false;
-    const before = text.slice(0, m.index),
-      lead = before
-        .replace(/[\s\p{P}]/gu, '')
-        .replace(
-          /^(?:那个|那|嗯|呃|哎|诶|欸|好的|好|对|然后|来|喂|hi|hey|hello|哈喽|你好|嗨|请问|请|(?:我)?(?:想|要)?(?:问一下|问问|问下|请教一下|请教))+/iu,
-          '',
-        );
-    const tail = text.slice(m.index + m[0].length).replace(/[\s\p{P}]/gu, '');
-    if (lead.length === 0) return true;
-    if (!final) return false;
-    // A trailing name is a call unless the words right before it make it an object of description.
-    const described =
-      /(叫|叫它|叫他|叫她|叫做|叫作|名叫|就是|是|拉|拉进来|把|给|跟|和|与|让|找|邀请|加|用|到了|提到|说到|讲到|关于|对于|这个|那个|的)$/u.test(
-        before.replace(/[\s\p{P}]+$/gu, ''),
-      );
-    return !described && (tail.length === 0 || /^(你|您)$/u.test(tail));
-  }
   onContextEntry(entry) {
-    if (!this.feeding && this.handleSpokenControl(entry)) return;
+    if (!this.intake.feeding && this.handleSpokenControl(entry)) return;
     if (this.holdBack(entry)) return;
     this.interruption.noteSpeech(entry);
     this.noteInterjection(entry);
@@ -931,55 +721,9 @@ export class FastSlowAgent {
       } catch {}
     }
     // Someone (not calling Nexus) said something real: the conversation has moved on from Nexus's answer.
-    if (entry?.text && !this.wake.test(String(entry.text)) && spokenChars(entry.text) >= floorChars)
+    if (entry?.text && !this.intake.wake.test(String(entry.text)) && spokenChars(entry.text) >= floorChars)
       this.floorTakenAt = Math.max(this.floorTakenAt, Number(entry.startMs) || this.clock());
-    // Only in the explicit push-to-talk mode is the name off. While a question asked with the button is
-    // open, what is said belongs to that question, not to a new call.
-    if (this.wakeMode === 'ptt' && !this.feeding) return;
-    if (this.wakeMode === 'ptt' || (this.pttWindow && this.feeding)) return;
-    const text = String(entry.text || '');
-    if (!this.wake.test(text) || !this.addressed(text, { final: entry.final !== false })) return;
-    if (this.speaking || (this.turn && !this.turn.done)) {
-      // Calling the name while Nexus talks is an explicit interruption: stop and listen.
-      // Ordinary talk without the name never interrupts.
-      if (this.speaking && !this.feeding && entry.startMs > this.lastWakeStart && this.turn?.kind !== 'wake') {
-        this.lastWakeStart = entry.startMs;
-        this.metrics.wakes++;
-        this.wakeAt = this.clock();
-        this.supersede('interrupted_by_name');
-        this.openWindow(entry.startMs, 'wake_interrupt');
-      }
-      return;
-    }
-    if (this.feeding || entry.startMs <= this.lastWakeStart) return;
-    this.lastWakeStart = entry.startMs;
-    this.metrics.wakes++;
-    this.wakeAt = this.clock();
-    this.openWindow(entry.startMs, 'wake');
-  }
-
-  // ---------- question capture (model side) ----------
-  onAsrInfo(p = {}) {
-    if (!this.feeding) return;
-    this.heard = true;
-    this.heardSinceEnd = true;
-    this.timers.clearTimeout(this.followTimer);
-    this.asrInfoAt = this.clock();
-    this.questionId = p.question_id || null;
-    // The asker kept talking right after the model judged the question over:
-    // drop the half-question answer and merge both parts into one question.
-    const pending = this.pendingQuestion;
-    // At most two continuations: a long monologue is not one question.
-    if (
-      pending &&
-      ((this.byButton() && this.pttHeld) ||
-        (this.clock() <= this.graceUntil && (this.mergeCount || 0) < 2 && pending.text.length < 200))
-    ) {
-      this.pendingQuestion = null;
-      this.timers.clearTimeout(this.pendingTimer);
-      this.continuationPrefix = pending.text;
-      if (pending.started) this.supersede('question_continued');
-    } else if (this.speaking && this.turn?.kind === 'wake') this.supersede('question_during_ack');
+    this.intake.hearCall(entry);
   }
   supersede(reason) {
     this.dropGuardAudio();
@@ -1011,127 +755,10 @@ export class FastSlowAgent {
       this.player.abort().catch(() => {});
     }
   }
-  looksIncomplete(body) {
-    const b = String(body).replace(/[\s\p{P}]+$/u, '');
-    if (b.length < 2) return true;
-    if (
-      /(把|将|帮我|给我|关于|对于|针对|还有|然后|而且|因为|所以|如果|假如|就是|就是说|也就是|那个|这个|以及|和|跟|的|是|或者|比如|觉得|认为|想问|问一下|看看|我想|请你|你说|还是|是不是|有没有|怎么)$/.test(
-        b,
-      )
-    )
-      return true;
-    return (
-      /[把将][^，,。？?]*$/.test(b) &&
-      !/[把将][^，,。？?]*(整理|总结|说|讲|发|做|列|改|写|告诉|解释|分析|算|画|放|给|拆|排|比较|对比|翻译|念|查)/.test(
-        b,
-      )
-    );
-  }
-  onAsr(p) {
-    if (!this.feeding) return;
-    const text = (p.results || [])
-      .map((r) => r.text || '')
-      .join('')
-      .trim();
-    if (!text) return;
-    this.liveQuestion = text;
-    if (this.byButton() && !this.pttHeld) this.onBoard({ question: text });
-    else this.onBoard({ phase: 'hearing', label: this.byButton() ? '可以说了' : '在听', question: text });
-    // Speculative retrieval while the person is still talking.
-    this.prefetch.schedule(text);
-  }
-  stripWake(text) {
-    return String(text).replace(this.leadingName, '').trim();
-  }
-  onAsrEnded() {
-    if (!this.feeding) return;
-    const text = this.liveQuestion.trim();
-    this.liveQuestion = '';
-    this.heard = false;
-    if (!text) return;
-    this.mergeCount = this.continuationPrefix ? (this.mergeCount || 0) + 1 : 0;
-    const question = this.continuationPrefix ? this.continuationPrefix + ' ' + this.stripWake(text) : text;
-    this.continuationPrefix = null;
-    // Keep listening briefly: a pause is not always the end of the question.
-    const pending = { text: question, started: false };
-    this.pendingQuestion = pending;
-    this.heardSinceEnd = false;
-    const canContinue = this.mergeCount < 2 && question.length < 200;
-    this.graceUntil = this.clock() + (canContinue ? this.continuationGraceMs : 0);
-    this.timers.clearTimeout(this.graceTimer);
-    this.graceTimer = this.timers.setTimeout(() => {
-      if (this.pendingQuestion === pending && pending.started) this.pendingQuestion = null;
-      if (
-        this.feeding &&
-        !this.heardSinceEnd &&
-        (this.speaking || (this.turn && !this.turn.done)) &&
-        this.turn?.kind !== 'wake'
-      )
-        this.closeWindow('question_end');
-    }, this.continuationGraceMs);
-    const byButton = this.byButton();
-    const start = (releasedAt = null) => {
-      if (this.pendingQuestion !== pending && !pending.started && this.pendingQuestion !== null) return;
-      pending.started = true;
-      this.handleQuestion(question, { byButton, releasedAt }).catch((error) => {
-        this.emit('answer.error', {
-          code: error.code || 'ANSWER_FAILED',
-          message: String(error.message).slice(0, 200),
-        });
-        this.failTurn('ANSWER_FAILED');
-      });
-    };
-    if (byButton) {
-      // The button, not a pause, ends the question: wait while it is held, start right after release.
-      this.timers.clearTimeout(this.graceTimer);
-      this.pttStart = () => {
-        if (this.pendingQuestion !== pending) return;
-        const releasedAt = this.pttUpAt;
-        this.pendingQuestion = null;
-        this.pttStart = null;
-        this.graceUntil = 0;
-        this.timers.clearTimeout(this.pttTimer);
-        this.closeWindow('ptt_released');
-        start(releasedAt);
-      };
-      if (!this.pttHeld && this.pttCutAt != null && this.clock() >= this.pttCutAt) this.pttStart();
-      else this.emit('question.waiting_release', { question });
-      return;
-    }
-    if (
-      this.looksIncomplete(this.stripWake(question)) &&
-      this.stripWake(question) &&
-      canContinue &&
-      !callOn.test(this.stripWake(question).replace(/[\s\p{P}]+/gu, '')) &&
-      !(this.slowQueue.raisedItem() && handInvitation(question, { wake: this.wake }))
-    ) {
-      // An unfinished sentence ("那你觉得……") gets a longer wait; people pause to think.
-      this.emit('question.waiting_continuation', { question });
-      this.graceUntil = this.clock() + this.incompleteWaitMs;
-      this.pendingTimer = this.timers.setTimeout(() => {
-        if (this.pendingQuestion === pending) {
-          this.pendingQuestion = null;
-          start();
-        }
-      }, this.incompleteWaitMs);
-    } else start();
-  }
-  // A mic check followed by half a sentence is not a question: Nexus stays quiet and keeps listening.
-  micCheckFragment(body) {
-    if (!String(body).match(micCheck)) return false;
-    const rest = String(body).replace(micCheck, ' ').replace(fillers, '').trim();
-    // Only a mic check ("听得到吗") stays a bare call: Nexus answers "在，你说".
-    if (!rest) return false;
-    return (
-      this.looksIncomplete(rest) ||
-      rest.replace(/[\s\p{P}]/gu, '').length < 6 ||
-      /(但是|不过|可是|那么?|就|你|我|现在|然后|这个|那个)$/u.test(rest.replace(/[\s\p{P}]+$/u, ''))
-    );
-  }
   async handleQuestion(question, { byButton = false, releasedAt = null } = {}) {
     const asrEndedAt = this.clock();
     // Company names the recognizer got wrong are put right before anything works from the question.
-    const named = correctTerms(this.stripWake(question), this.knownNames());
+    const named = correctTerms(this.intake.stripWake(question), this.knownNames());
     const spokenQuestion = named.text;
     const control = spokenQuestion.replace(/[\s\p{P}]+/gu, '');
     if (withdrawOnly.test(control)) {
@@ -1150,7 +777,7 @@ export class FastSlowAgent {
     if (named.fixed.length) this.emit('question.corrected', { fixed: named.fixed.slice(0, 5) });
     // Route an invitation before creating a turn, retrieval, confidence checks or
     // merging slow jobs. The prepared thought remains the answer being delivered.
-    if (!interrupted && handInvitation(question, { wake: this.wake })) {
+    if (!interrupted && handInvitation(question, { wake: this.intake.wake })) {
       if (this.calledTurnPending()) {
         this.resumeCalledTurn();
         this.emit('slow.hand_invitation_repeated', { answerId: this.turn.parentId });
@@ -1159,7 +786,7 @@ export class FastSlowAgent {
       if (this.slowQueue.speakRaised({ invitation: question })) return;
     }
     if (this.turn?.callHold) this.supersede('new_question_after_hand_invitation');
-    if (this.micCheckFragment(body)) {
+    if (micCheckFragment(body)) {
       this.emit('question.dropped', { reason: 'mic_check_fragment', question: String(question).slice(0, 60) });
       this.onBoard({ phase: 'listening', label: '你接着说' });
       return;
@@ -1177,11 +804,11 @@ export class FastSlowAgent {
       question,
       body,
       kind: bare ? 'wake' : 'answer',
-      questionId: this.questionId || null,
+      questionId: this.intake.questionId || null,
       startedAt: asrEndedAt,
       timing: {
-        wakeAt: this.wakeAt ?? null,
-        asrInfoAt: this.asrInfoAt ?? null,
+        wakeAt: this.intake.wakeAt ?? null,
+        asrInfoAt: this.intake.asrInfoAt ?? null,
         asrEndedAt,
         ...(releasedAt === null ? {} : { releasedAt }),
       },
@@ -1238,7 +865,7 @@ export class FastSlowAgent {
           requestedPeriod(this.prefetch.lookup.query, { at: asrEndedAt }) === questionPeriod,
       );
       const showWorld = () => {
-        if (this.turn === turn && !turn.done && !turn.cancelled && !turn.superseded && !this.pttWindow) {
+        if (this.turn === turn && !turn.done && !turn.cancelled && !turn.superseded && !this.intake.pttWindow) {
           this.onBoard({ phase: 'retrieving', label: '正在查公司本体' });
         }
       };
@@ -1449,14 +1076,14 @@ export class FastSlowAgent {
   }
   // The last lines said before Nexus was called (within 40 s, the call itself left out).
   beforeCall(entries) {
-    const calledAt = this.wakeAt || this.clock(),
+    const calledAt = this.intake.wakeAt || this.clock(),
       lines = [];
     for (const e of [...entries].reverse()) {
       const at = Number(e.payload?.endMs ?? e.at),
         text = String(e.payload?.text ?? e.text ?? '');
       if (!text || !Number.isFinite(at) || at > calledAt - 300) continue;
       if (at < calledAt - 40000 || lines.join('').length > 160) break;
-      if (this.wake.test(text)) continue;
+      if (this.intake.wake.test(text)) continue;
       lines.unshift(text);
     }
     return lines.join(' ').slice(-200);
@@ -1858,7 +1485,8 @@ export class FastSlowAgent {
     if (p.reply_id) this.allowedReplies.add(p.reply_id);
     this.speaking = true;
     // Stay open during a wake acknowledgement and the continuation grace; people talk over both.
-    if (!turn.callHold && turn.kind !== 'wake' && this.clock() >= (this.graceUntil || 0)) this.closeWindow('speaking');
+    if (!turn.callHold && turn.kind !== 'wake' && this.clock() >= (this.intake.graceUntil || 0))
+      this.intake.closeWindow('speaking');
     if (p.text) turn.spoken += p.text;
     (turn.segments ??= []).push({ text: p.text || '', replyId: p.reply_id || null, samples: 0 });
   }
@@ -1918,7 +1546,7 @@ export class FastSlowAgent {
     if (segment) segment.samples += buf.length / 2;
     // Hold the first audio until the continuation grace ends; if the asker keeps
     // talking, the held answer is dropped instead of being cut off mid-word.
-    const holdMs = Math.max(0, (this.graceUntil || 0) - this.clock());
+    const holdMs = Math.max(0, (this.intake.graceUntil || 0) - this.clock());
     const gate =
       turn?.callHold?.promise ||
       (holdMs && turn?.kind === 'answer' ? new Promise((r) => this.timers.setTimeout(r, holdMs)) : null);
@@ -2151,13 +1779,13 @@ export class FastSlowAgent {
         // Follow-up without repeating the name, like a person who just answered.
         // After an acknowledgement, replay what was said while Nexus was speaking (people start right away).
         // A question asked with the button gets no listening window afterwards; the next press asks again.
-        if (turn.kind === 'wake' && !turn.byButton && this.wakeMode !== 'ptt')
-          this.openWindow(turn.timing.asrEndedAt, 'after_wake');
+        if (turn.kind === 'wake' && !turn.byButton && this.intake.wakeMode !== 'ptt')
+          this.intake.openWindow(turn.timing.asrEndedAt, 'after_wake');
         const completedVoiceQuestion =
           (turn.kind === 'answer' && !turn.byButton) ||
           (turn.kind === 'slow' && turn.firstAnswer && !turn.item?.job.turn?.byButton);
-        if (completedVoiceQuestion && !turn.playbackFailed && this.wakeMode !== 'ptt')
-          this.openWindow(this.clock(), 'follow_up');
+        if (completedVoiceQuestion && !turn.playbackFailed && this.intake.wakeMode !== 'ptt')
+          this.intake.openWindow(this.clock(), 'follow_up');
         this.slowQueue.trySpeak();
       });
   }
@@ -2215,8 +1843,8 @@ export class FastSlowAgent {
   handleSpokenControl(entry) {
     const text = String(entry?.text || '');
     if (entry?.final === false) return false;
-    if (!this.wake.test(text) || !this.addressed(text, { final: true })) return false;
-    const rest = text.replace(new RegExp(this.wake.source, 'giu'), '').replace(/[\s\p{P}]+/gu, '');
+    if (!this.intake.wake.test(text) || !this.intake.addressed(text, { final: true })) return false;
+    const rest = text.replace(new RegExp(this.intake.wake.source, 'giu'), '').replace(/[\s\p{P}]+/gu, '');
     if (!withdrawOnly.test(rest) && !pauseSpeechOnly.test(rest)) return false;
     if (entry.startMs === this.lastStopStart) return true;
     this.lastStopStart = entry.startMs;
@@ -2234,7 +1862,7 @@ export class FastSlowAgent {
     this.slowQueue.waitingGapItem = null;
     this.dropGuardAudio();
     this.dropInterjection(reason);
-    this.discardCapture(reason);
+    this.intake.discard(reason);
     this.timers.clearTimeout(this.firstAudioTimer);
     if (!answerId || this.latestAnswerId === answerId) this.latestAnswerId = null;
     if (answerId) this.overflow.delete(answerId);
@@ -2271,7 +1899,7 @@ export class FastSlowAgent {
   // named. What they say is collected until they finish, then the slow brain judges it against the question
   // (follow_up / not_for_nexus / new). Until then the pending result for the question is held.
   beginInterjection(seg) {
-    if (!this.slowBrain || this.wakeMode === 'ptt') return;
+    if (!this.slowBrain || this.intake.wakeMode === 'ptt') return;
     this.dropInterjection('replaced');
     const now = this.clock(),
       turn = {
@@ -2302,7 +1930,7 @@ export class FastSlowAgent {
   }
   noteInterjection(entry) {
     const c = this.interjection;
-    if (!c || c.processing || !entry?.text || this.wake.test(String(entry.text))) return;
+    if (!c || c.processing || !entry?.text || this.intake.wake.test(String(entry.text))) return;
     const startMs = Number(entry.startMs);
     if (Number.isFinite(startMs) && startMs < c.start - 1500) return;
     c.texts.set(Number.isFinite(startMs) ? startMs : 'latest', String(entry.text));
@@ -2420,7 +2048,7 @@ export class FastSlowAgent {
     this.played.reset();
     this.latestAnswerId = null;
     this.capture.reset();
-    this.lastWakeStart = -Infinity;
+    this.intake.reset();
     this.floorTakenAt = -Infinity;
     this.lastStopStart = undefined;
   }
@@ -2933,7 +2561,7 @@ export class FastSlowAgent {
     const turn = job.turn,
       at = Number(entry.endMs ?? entry.startMs);
     if (!turn?.body || !Number.isFinite(at) || Math.abs(at - turn.startedAt) > 25000) return;
-    const caption = correctTerms(this.stripWake(String(entry.text)), this.knownNames()).text.trim();
+    const caption = correctTerms(this.intake.stripWake(String(entry.text)), this.knownNames()).text.trim();
     const names = [...new Set(this.knownNames())].filter(
       (n) =>
         String(n).length >= 2 &&
@@ -3188,7 +2816,7 @@ export class FastSlowAgent {
           this.turn === turn &&
           !turn.superseded &&
           !turn.cancelled &&
-          !this.pttWindow &&
+          !this.intake.pttWindow &&
           turn.readiness?.action === 'think'
         )
           this.onBoard(this.thinkingBoard(turn));
@@ -3200,7 +2828,7 @@ export class FastSlowAgent {
           this.turn === turn &&
           !turn.superseded &&
           !turn.cancelled &&
-          !this.pttWindow &&
+          !this.intake.pttWindow &&
           turn.readiness?.action === 'think'
         )
           this.onBoard(this.thinkingBoard(turn));
@@ -3380,7 +3008,7 @@ export class FastSlowAgent {
       hold = turn?.callHold;
     if (!hold) return;
     turn.callHold = null;
-    this.closeWindow('hand_invitation_repeated');
+    this.intake.closeWindow('hand_invitation_repeated');
     if (!turn.firstAudioAt) this.watchFirstAudio(turn);
     hold.resolve();
   }
@@ -3389,7 +3017,7 @@ export class FastSlowAgent {
   holdBack(entry) {
     const text = String(entry?.text || '').replace(/[\s\p{P}]+/gu, '');
     if (entry?.final === false || entry.startMs === this.lastStopStart || !holdBackWords.test(text)) return false;
-    if (this.feeding && this.pttHeld) return false;
+    if (this.intake.feeding && this.intake.pttHeld) return false;
     const hasAnswer = this.speaking || (this.turn && !this.turn.done) || this.slowWork().length;
     if (!hasAnswer) return false;
     this.lastStopStart = entry.startMs;
@@ -3453,7 +3081,7 @@ export class FastSlowAgent {
     const job = item.job,
       now = this.clock();
     if (queued) this.slowQueue.drop(item);
-    this.closeWindow('slow_supplement');
+    this.intake.closeWindow('slow_supplement');
     // Spoken words at most speechMaxChars, the prefix included (user's choice 2026-10-22: 150). Cut at a sentence end;
     // what did not fit leads the detail in the chat.
     const whole = item,
@@ -3701,7 +3329,7 @@ export class FastSlowAgent {
   state() {
     return {
       fastReadinessEnabled: Boolean(this.fastReadiness),
-      feeding: this.feeding,
+      feeding: this.intake.feeding,
       speaking: this.speaking,
       realtimeReady: Boolean(this.rt?.ready),
       turn: this.turn
@@ -3746,7 +3374,7 @@ export class FastSlowAgent {
     this.turn?.noticeController?.abort();
     this.cancelSlow('closing');
     this.deepResearch.cancel('closing');
-    this.closeWindow('closing');
+    this.intake.closeWindow('closing');
     await this.player.abort().catch(() => {});
     await this.rt?.close();
   }
