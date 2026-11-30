@@ -166,3 +166,28 @@ test('without a ready world the standing brief keeps the provided progress file'
   assert.equal(brief.companyContext, null);
   assert.match(brief.text, /人工提供公司进展/);
 });
+
+test('company context handed to models carries the brief record, not the whole world material', async () => {
+  const bulk = 'x'.repeat(30000);
+  const source = companySource(
+    companyMaterial([
+      recorded('事实：结算体系完成第一轮联调', '2026-11-30T08:00:00Z'),
+      recorded('早先记录' + bulk, '2026-11-10T08:00:00Z'),
+    ]),
+  );
+  const ready = {
+    ready: true,
+    async list() {
+      return [];
+    },
+    async companySources() {
+      return [source];
+    },
+  };
+  const brief = await buildStandingBrief({ world: ready, topic: '结算体系联调' });
+  const [handed] = brief.companyContext;
+  assert.ok(handed.text.length < 1000, 'bounded like the provided progress it replaces');
+  assert.match(handed.text, /事实：结算体系完成第一轮联调/);
+  assert.equal(handed.contentDigest, source.contentDigest, 'revalidation still checks the whole material');
+  assert.deepEqual(handed.companyRequest, source.companyRequest);
+});

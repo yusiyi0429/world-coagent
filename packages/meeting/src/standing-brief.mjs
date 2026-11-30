@@ -445,6 +445,7 @@ export function renderBrief({
   return { text: [...top, ...lines].join('\n'), included, companySources: company.sources };
 }
 
+const MODEL_RECORD_CHARS = 600;
 function companyContextLines(sources, { budget }) {
   const header =
     '本体公司上下文（world 公司范围；各对象最近一条进展记录，负责人或其 Agent 记的，未确认，引用时叫记录，不叫本体结论）：';
@@ -471,7 +472,15 @@ function companyContextLines(sources, { budget }) {
       clip(record.readable_text || record.content.text, 160);
     if (used + line.length + 1 > budget) continue;
     lines.push(line);
-    included.push(source);
+    included.push({
+      ...source,
+      text:
+        source.title +
+        '（' +
+        String(record.occurred_at).slice(0, 10) +
+        '，负责人或其 Agent 记的进展，未确认）：' +
+        clip(record.readable_text || record.content.text, MODEL_RECORD_CHARS),
+    });
     used += line.length + 1;
   }
   return lines.length ? { lines: [header, ...lines], sources: included } : { lines: [], sources: [] };
