@@ -35,7 +35,6 @@ async function until(check, timeoutMs, message) {
   assert.fail(message);
 }
 
-// A fixture model in the shape of the minutes selector: it names a candidate only when the turn says its title.
 function fixtureSelector({ title }) {
   const select = async ({ meeting, sources, objectCandidates }) => {
     const turn = sources[0].turns[0];

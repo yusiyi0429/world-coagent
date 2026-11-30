@@ -139,8 +139,6 @@ export function createMeetingObjectReader({
   };
 }
 // Read-only suggestions. Literal provenance checks are necessary but not a proof of semantic correctness.
-// A model proposal binds a material-bound candidate. A granted Task binds only by rule: exactly one granted Task
-// has its title or a declared alias in the item's own evidence.
 export function associateMeetingItems(draft, candidates = []) {
   const items = [];
   const aliases = new Map();

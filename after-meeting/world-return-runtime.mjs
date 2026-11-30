@@ -49,7 +49,6 @@ export async function returnReadyFacts(queue, adapter, jobKey, { signal, observe
   return { status: sourceReturnStatus(results), results };
 }
 
-// Reads a returned fact where a meeting reads it: the Task's latest state snapshot and its recorded events.
 export function createFactReadback(world) {
   return async ({ target_ref: targetRef, value }, { signal } = {}) => {
     const objectId = targetRef.split('@')[0];
@@ -70,7 +69,6 @@ export function createFactReadback(world) {
   };
 }
 
-// readable only when every completed fact is visible to the read identity; not_verified without one.
 export async function meetingReadback(results, candidates, readFact, { signal } = {}) {
   if (!readFact) return { status: 'not_verified' };
   const facts = results
@@ -90,8 +88,6 @@ export async function meetingReadback(results, candidates, readFact, { signal } 
   return { status: 'readable' };
 }
 
-// The four flywheel counts for one meeting: minutes items noted, world candidates formed, ordinary facts placed in
-// world, and items handed to a person.
 export function meetingMetrics(job, worldReturn) {
   const results = worldReturn?.results || [];
   return {

@@ -43,7 +43,6 @@ async function readCandidates(targetIds, anchors = []) {
   return { ...(await read({ meeting: { id: '1234567890123456' } })), requested };
 }
 
-// Runs the real minutes draft (association) and world candidate rules for one verified statement.
 async function align({ text, candidates, proposedRef = null }) {
   const turn = {
     id: 'turn-1',
