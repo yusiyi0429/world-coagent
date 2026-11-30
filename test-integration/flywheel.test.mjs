@@ -11,6 +11,7 @@ import { readinessDecision } from '../packages/meeting/src/fast-readiness.mjs';
 import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
+import { createFactReadback } from '../after-meeting/world-return-runtime.mjs';
 import { createStandaloneWorker, createWorldObjectReader } from '../after-meeting/standalone-worker.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
@@ -155,6 +156,7 @@ test('a meeting statement about a granted Task returns to world and answers a la
     selector: fixtureSelector({ title }),
     enableSelection: true,
     worldReturn,
+    readFact: createFactReadback(read),
   });
   worker.register(meeting.id);
   await worker.tick();
@@ -173,6 +175,7 @@ test('a meeting statement about a granted Task returns to world and answers a la
   const proof = worldResult.results[0].result;
   assert.equal(proof.import.status, 'completed');
   assert.equal(proof.task_verification?.readback, 'verified');
+  assert.deepEqual(worldResult.nextMeetingReadback, { status: 'readable' });
 
   const events = (await getObjectEvents(read, taskId)).events ?? [];
   assert.ok(

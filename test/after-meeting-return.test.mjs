@@ -9,6 +9,7 @@ import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
 import { createWorldClient } from '../packages/world/src/client.ts';
 import { runStandaloneCli } from '../after-meeting/standalone-worker.mjs';
+import { createFactReadback } from '../after-meeting/world-return-runtime.mjs';
 
 const ids = {
   scope: '30000000-0000-4000-8000-012345678901',
@@ -25,6 +26,7 @@ async function scenario(
     unknownOnce = false,
     enableWorld = true,
     operation = null,
+    readFact = null,
   } = {},
   run,
 ) {
@@ -212,6 +214,7 @@ async function scenario(
       publicationEnabled: false,
       allowedMeetingIds: [meeting.id],
       worldReturn: enableWorld ? worldReturn : null,
+      readFact,
     });
     runtime.register(meeting.id);
     await runtime.run({ maxPolls: 1 });
@@ -259,6 +262,73 @@ test('the actual existing after-meeting phases produce one ordinary bounded impo
     await c.runtime.run({ maxPolls: 1 });
     assert.equal(c.posts, 1);
   }));
+test('a completed return is read back with the read identity before the next meeting', async () => {
+  const read = [];
+  await scenario(
+    {
+      readFact: async (item) => {
+        read.push([item.target_ref, item.value]);
+        return true;
+      },
+    },
+    async (c) => {
+      const worldReturn = c.runtime.status(c.meeting.id).payload.worldReturn;
+      assert.equal(worldReturn.status, 'completed');
+      assert.deepEqual(worldReturn.nextMeetingReadback, { status: 'readable' });
+      assert.deepEqual(read, [[ids.task + '@2', '接口联调任务已经通过了联调。']]);
+    },
+  );
+});
+test('a completed fact the read identity cannot see is not_readable, and no read identity leaves it unverified', async () => {
+  await scenario({ readFact: async () => false }, async (c) => {
+    const readback = c.runtime.status(c.meeting.id).payload.worldReturn.nextMeetingReadback;
+    assert.equal(readback.status, 'not_readable');
+  });
+  await scenario({}, async (c) => {
+    assert.deepEqual(c.runtime.status(c.meeting.id).payload.worldReturn.nextMeetingReadback, {
+      status: 'not_verified',
+    });
+  });
+});
+test('a personal decision still waiting is not read back as a fact', async () =>
+  scenario({ important: true, readFact: async () => assert.fail('nothing completed to read') }, async (c) => {
+    const worldReturn = c.runtime.status(c.meeting.id).payload.worldReturn;
+    assert.equal(worldReturn.status, 'needs_person');
+    assert.deepEqual(worldReturn.nextMeetingReadback, { status: 'not_verified' });
+  }));
+test('the fact readback finds the value in the snapshot or a recorded event, never a withdrawn one', async () => {
+  const value = '接口联调任务已经通过了联调。';
+  const visible = async ({ snapshot = [], events = [] }) => {
+    const requests = [];
+    const world = createWorldClient({
+      origin: 'https://world.test',
+      token: 'read-token',
+      transport: async (url, options) => {
+        requests.push([new URL(url).pathname, options.headers.Authorization]);
+        if (new URL(url).pathname.endsWith('/events')) return Response.json({ events });
+        return Response.json({ business: { object_id: ids.task }, records: { latest_state: { blocks: snapshot } } });
+      },
+    });
+    const seen = await createFactReadback(world)({ target_ref: ids.task + '@2', value });
+    assert.deepEqual(requests.sort(), [
+      ['/v1/world/objects/' + ids.task, 'Bearer read-token'],
+      ['/v1/world/objects/' + ids.task + '/events', 'Bearer read-token'],
+    ]);
+    return seen;
+  };
+  assert.equal(await visible({ snapshot: [{ id: 'current_state', text: '旧进展\n\n' + value }] }), true);
+  assert.equal(
+    await visible({ events: [{ kind: 'event.recorded', content: { text: '{"value":"' + value + '"}' } }] }),
+    true,
+  );
+  assert.equal(
+    await visible({
+      events: [{ kind: 'event.recorded', content: { text: value }, withdrawn_by: ['event:later'] }],
+      snapshot: [{ id: 'current_state', text: '旧进展' }],
+    }),
+    false,
+  );
+});
 test('source metadata gaps remain pending while the existing minutes workflow remains usable', async () =>
   scenario({ unverified: true }, async (c) => {
     const watch = c.runtime.status(c.meeting.id);

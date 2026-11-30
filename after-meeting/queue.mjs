@@ -168,7 +168,6 @@ export class AfterMeetingQueue {
           error: j.error,
           provisional: j.payload.provisional || null,
           final: j.payload.final || null,
-          nextMeetingReadback: j.payload.nextMeetingReadback || { status: 'not_verified' },
         }
       : null;
   }

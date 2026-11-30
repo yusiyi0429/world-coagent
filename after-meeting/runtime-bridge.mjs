@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { runAfterMeetingStep } from './pipeline.mjs';
 import { makeWikiDraftPlan } from './wiki-draft-plan.mjs';
 import { publishWikiMinutes } from './wiki-publication.mjs';
-import { returnReadyFacts, sourceReturnStatus } from './world-return-runtime.mjs';
+import { meetingReadback, returnReadyFacts, sourceReturnStatus } from './world-return-runtime.mjs';
 import { digest } from './queue.mjs';
 import { evidenceReference } from './feishu-source-adapter.mjs';
 import { sourceUploadFingerprint } from './official-minutes.mjs';
@@ -24,6 +24,7 @@ export function createAfterMeetingRuntime({
   artifactWaitMs = 300000,
   target,
   worldReturn = null,
+  readFact = null,
 } = {}) {
   if (!queue || !sourceAdapter?.getMeeting || !sourceAdapter?.artifacts || !scopeId)
     throw fail('RUNTIME_CONFIG_INVALID');
@@ -332,6 +333,15 @@ export function createAfterMeetingRuntime({
           .run(JSON.stringify(w.payload), w.meeting_id);
         return [...updates, { ...w.payload.worldReturn, meetingId: w.meeting_id }];
       };
+      const readBack = async (outcome, jobKey) => ({
+        ...outcome,
+        nextMeetingReadback: await meetingReadback(
+          outcome.results || [],
+          queue.get(jobKey)?.payload.worldCandidates || [],
+          readFact,
+          { signal },
+        ),
+      });
       try {
         const hint = await sourceAdapter.sourceEvidenceHint?.(row.meeting_id),
           evidenceHash = hint ? digest(hint) : null;
@@ -457,7 +467,8 @@ export function createAfterMeetingRuntime({
           }
           observedDecisions = results.filter((result) => result.decisionReadback);
           if (!results.some((result) => result.status === 'needs_reconciliation' && !result.decisionReadback)) {
-            updates.push(persist({ status: sourceReturnStatus(results), results }).at(-1));
+            const jobKey = w.payload.worldUpdate?.jobKey || w.payload.jobKey;
+            updates.push(persist(await readBack({ status: sourceReturnStatus(results), results }, jobKey)).at(-1));
             continue;
           }
           w.payload.worldReturn = { ...w.payload.worldReturn, status: sourceReturnStatus(results), results };
@@ -472,9 +483,19 @@ export function createAfterMeetingRuntime({
               code: result.error || null,
               handler: { role: 'maintainer', notified: false },
             });
-          return persist(await returnReadyFacts(queue, worldReturn, update.jobKey, { signal, observedDecisions }));
+          return persist(
+            await readBack(
+              await returnReadyFacts(queue, worldReturn, update.jobKey, { signal, observedDecisions }),
+              update.jobKey,
+            ),
+          );
         }
-        return persist(await returnReadyFacts(queue, worldReturn, w.payload.jobKey, { signal, observedDecisions }));
+        return persist(
+          await readBack(
+            await returnReadyFacts(queue, worldReturn, w.payload.jobKey, { signal, observedDecisions }),
+            w.payload.jobKey,
+          ),
+        );
       } catch (error) {
         if (signal?.aborted) signal.throwIfAborted();
         return persist({

@@ -13,6 +13,7 @@ import { createWorldSourceReturn } from './world-source-return.mjs';
 import { sourceUploadFingerprint } from './official-minutes.mjs';
 import { AfterMeetingQueue, digest } from './queue.mjs';
 import { createAfterMeetingRuntime } from './runtime-bridge.mjs';
+import { createFactReadback } from './world-return-runtime.mjs';
 import { createFeishuSourceAdapter } from './feishu-source-adapter.mjs';
 import { createNexusPublicationCli } from './nexus-publication-cli.mjs';
 import { createMinutesSelector } from './minutes-selector.mjs';
@@ -42,6 +43,7 @@ export function createStandaloneWorker({
   artifactWaitMs = 300000,
   target,
   worldReturn = null,
+  readFact = null,
 } = {}) {
   if (!queue || !sourceAdapter || (eventDb && postgresEvents)) throw fail('STANDALONE_CONFIG_INVALID');
   if (notificationsEnabled && (!publicationEnabled || !notificationAdapter))
@@ -145,6 +147,7 @@ export function createStandaloneWorker({
       artifactWaitMs,
       target,
       worldReturn,
+      readFact,
     });
   let bridge = runtime();
   // A supplied selector can check the exact durable packet, not a global upload permission.
@@ -430,8 +433,9 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
         : context;
       return current.meetings?.[meetingId]?.verbatimEvidence || null;
     };
+    const world = createWorldClient({ origin: worldUrl, token: env.MEETING_WORLD_READ_TOKEN });
     const objectReader = createWorldObjectReader({
-      world: createWorldClient({ origin: worldUrl, token: env.MEETING_WORLD_READ_TOKEN }),
+      world,
       worldReturn,
       contextAnchors: (meetingId) => context.meetings?.[meetingId]?.anchors || [],
     });
@@ -451,6 +455,7 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
       pollMs,
       target,
       worldReturn,
+      readFact: env.MEETING_WORLD_READ_TOKEN ? createFactReadback(world) : null,
     });
     for (const id of options.meetingIds) worker.register(id);
     console.log(

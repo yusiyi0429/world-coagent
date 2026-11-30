@@ -14,6 +14,8 @@
 
 本人办理后，独立读取 `decision_verification` 的公共业务回执和当前业务状态；不会读取个人确认正文或私有事项。已写入但仍待治理确认时显示 `needs_governance`，不重复要求原决定；已提交但读回不明时只核原回执。这里的 `completed` 只表示该来源提案已有核实结果，Task/Mission 是否正式完成仍以返回的实际业务状态为准，后续变化与来源失效也保留显示。
 
+回流 `completed` 后，用会中读取 world 的只读身份（`MEETING_WORLD_READ_TOKEN`）按会中的读法再读一次：Task 的最新状态快照或未撤回的记录事件里出现这条事实的原值，`worldReturn.nextMeetingReadback` 记为 `readable`，否则 `not_readable`；没有只读身份或没有已完成的事实时为 `not_verified`。只在回流完成那一轮读一次，之后不重读。
+
 ## 本地验证
 
 需要 Node 24+；本目录源码只依赖 Node 内建模块。可运行：

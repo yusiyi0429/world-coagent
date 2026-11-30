@@ -1,3 +1,4 @@
+import { getObject, getObjectEvents } from '@nexus/world/read.ts';
 import { returnSourceCandidate } from './world-source-lineage.mjs';
 
 export function sourceReturnStatus(results) {
@@ -46,4 +47,45 @@ export async function returnReadyFacts(queue, adapter, jobKey, { signal, observe
     }
   }
   return { status: sourceReturnStatus(results), results };
+}
+
+// Reads a returned fact where a meeting reads it: the Task's latest state snapshot and its recorded events.
+export function createFactReadback(world) {
+  return async ({ target_ref: targetRef, value }, { signal } = {}) => {
+    const objectId = targetRef.split('@')[0];
+    const [object, history] = await Promise.all([
+      getObject(world, objectId, signal),
+      getObjectEvents(world, objectId, signal),
+    ]);
+    const inSnapshot = (object.records?.latest_state?.blocks || []).some((block) =>
+      String(block.text ?? block.value?.text ?? '').includes(value),
+    );
+    const inEvents = (history.events || history.data?.events || []).some(
+      (event) =>
+        event.kind === 'event.recorded' &&
+        !(event.withdrawn_by || []).length &&
+        String(event.content?.text ?? '').includes(value),
+    );
+    return inSnapshot || inEvents;
+  };
+}
+
+// readable only when every completed fact is visible to the read identity; not_verified without one.
+export async function meetingReadback(results, candidates, readFact, { signal } = {}) {
+  if (!readFact) return { status: 'not_verified' };
+  const facts = results
+    .filter((result) => result.status === 'completed')
+    .map((result) => candidates.find((candidate) => candidate.item?.item_id === result.conclusionId)?.item)
+    .filter((item) => typeof item?.target_ref === 'string' && typeof item.value === 'string');
+  if (!facts.length) return { status: 'not_verified' };
+  for (const item of facts) {
+    let visible = false;
+    try {
+      visible = await readFact(item, { signal });
+    } catch {
+      if (signal?.aborted) signal.throwIfAborted();
+    }
+    if (!visible) return { status: 'not_readable', conclusionId: item.item_id };
+  }
+  return { status: 'readable' };
 }
