@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { RunTree } from 'langsmith';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
-import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.ts';
 import {
   TurnTracer,
   createTracer,

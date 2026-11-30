@@ -7,6 +7,205 @@ import { checkedAnswerEvidence } from './answer-evidence.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
 import { countRedactions } from './redaction.ts';
 import { personaPrompt, personaVersion, personaSections } from './persona.ts';
+import type { Anticipated } from '@nexus/knowledge/briefing.ts';
+import type { Source } from '@nexus/knowledge/types.ts';
+import type { MessageWindow } from './model-dialogue.ts';
+import type { InputControlState } from './input-controls.ts';
+import type { CodedError, ModelTarget, Transport } from './types.ts';
+import type { WebResearch } from './web-search.ts';
+
+type ModelContent = { type?: string; text?: string };
+type ModelResult = {
+  output?: { type?: string; content?: ModelContent[] }[];
+  status?: string;
+  incomplete_details?: { reason?: string };
+  usage?: unknown;
+};
+
+export type StreamEvent = {
+  type?: string;
+  item?: { type?: string };
+  response?: ModelResult;
+  message?: { usage?: Record<string, unknown> };
+  content_block?: { type?: string };
+  delta?: { type?: string; text?: string; stop_reason?: string };
+  usage?: Record<string, unknown>;
+  error?: { type?: unknown };
+};
+
+export type ClaudeState = { text: string; usage: Record<string, unknown>; stop: string | null; thinking: boolean };
+
+type Overflow = { count: number; text: string };
+export type Board = {
+  kind: string;
+  title: string;
+  caption: string;
+  overflow?: Overflow;
+  more?: number;
+  [field: string]: unknown;
+};
+
+type RawBoard = {
+  kind: string;
+  table?: RawBoard;
+  title?: unknown;
+  caption?: unknown;
+  unit?: unknown;
+  panels?: RawBoard[];
+  data?: { label?: unknown; value?: unknown; note?: unknown }[];
+  columns?: unknown[];
+  rows?: unknown[];
+  tasks?: {
+    name?: unknown;
+    owner?: unknown;
+    start: string;
+    end?: string;
+    progress?: unknown;
+    status: string;
+    milestone?: unknown;
+  }[];
+  points?: unknown;
+};
+
+type RawOutput = {
+  supplement?: unknown;
+  speech?: unknown;
+  chat?: unknown;
+  board?: RawBoard;
+  boards?: RawBoard[];
+  relation: string;
+  topic?: unknown;
+  evidence?: unknown;
+};
+
+export type SlowParsed = {
+  supplement: boolean;
+  speech: string;
+  chat: string;
+  board: Board | null;
+  boards?: Board[];
+  relation: string;
+  topic: string;
+  evidence?: unknown[];
+};
+
+type Timers = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
+type ExecutionCapture = {
+  records: unknown[];
+  stats: unknown;
+  begin(call: Record<string, unknown>): {
+    response(status: number): void;
+    event(event: unknown): void;
+    finish(status: string, code: string | null): void;
+  };
+};
+type CreateExecutionCapture = (options: {
+  context: Record<string, unknown>;
+  sources: Source[];
+  prompt: PromptRef | null;
+  redact: (text: string) => string;
+  onExecution: (record: unknown) => void;
+}) => ExecutionCapture;
+type PromptRef = Record<string, unknown>;
+type ResolvedPrompt = { instructions: string; prompt: PromptRef | null };
+type ValidateInput = (options: { signal?: AbortSignal }) => boolean | Promise<boolean>;
+type RequestBody = Record<string, unknown> & { captureFacts?: Record<string, unknown> };
+
+export type SlowTrace = {
+  model: string;
+  effort: string;
+  instructions: string;
+  persona: string;
+  input: string;
+  attempt: number;
+  prompt?: PromptRef;
+  executions: unknown[];
+  captureStats: unknown;
+  webSearch?: WebResearch;
+  usage?: unknown;
+  output?: unknown;
+  hedged?: boolean;
+  lean?: boolean;
+  redactions?: Record<string, number>;
+  channelErrors?: unknown[];
+  readonly capture: ExecutionCapture;
+};
+
+export type SlowBrainOptions = {
+  mode?: string;
+  parse?: (raw: string) => SlowParsed;
+  key?: string;
+  base?: string;
+  model?: string;
+  fallbackModel?: string | null;
+  effort?: string;
+  notes?: string;
+  hedgeMs?: number;
+  hedgeTotalMs?: number;
+  transport?: Transport;
+  stallMs?: number;
+  thinkingStallMs?: number;
+  timers?: Timers;
+  redact?: (text: string) => string;
+  webSearch?: { apiKey: string; transport?: Transport; planTimeoutMs?: number; timeoutMs?: number } | null;
+  resolvePrompt?:
+    | ((args: {
+        role: string;
+        baseSystem: string;
+        signal?: AbortSignal;
+        scope: Record<string, unknown>;
+      }) => Promise<ResolvedPrompt>)
+    | null;
+  resolveInput?: () => Partial<InputControlState>;
+};
+
+export type SlowInput = {
+  briefing?: string;
+  deliveryHistory?: string;
+  messageWindow?: MessageWindow | null;
+  validateInput?: ValidateInput;
+  executionContext?: Record<string, unknown>;
+  onExecution?: (record: unknown) => void;
+  sources?: Source[];
+  transcript?: string;
+  silence?: string;
+  earlier?: string;
+  anticipated?: Anticipated[];
+  question: string;
+  previousQuestion?: string;
+  interjection?: boolean;
+  fastAnswer?: string;
+  initialAnswerPending?: boolean;
+  webRequested?: boolean;
+  research?: string | null;
+  signal?: AbortSignal;
+  effort?: string;
+  hedge?: boolean;
+  onRetry?: (retry: Record<string, unknown>) => void;
+  onHedge?: (hedge: { afterMs: number; model: string; why: string }) => void;
+  onSearch?: (search: WebResearch) => void;
+  onWebLookup?: () => void;
+  inputOrigins?: Record<string, unknown>;
+};
+
+type ModelCallOptions = {
+  key?: string;
+  base?: string;
+  model?: string;
+  effort?: string;
+  transport?: Transport;
+  timeoutMs?: number;
+  redact?: (text: string) => string;
+};
+
+type SlowError = CodedError & {
+  thinking?: boolean;
+  status?: number;
+  retryAfter?: string | null;
+  hedged?: boolean;
+  errors?: unknown[];
+  trace?: unknown;
+};
 // Slow brain: deep reasoning that runs beside the realtime voice and never blocks it.
 // It decides on its own whether a supplement is worth saying.
 // The slow brain's instructions: the persona core plus its own layer (persona/slow-quick.md), read per call.
@@ -14,7 +213,7 @@ export const slowBrainInstructions =
   personaPrompt('slow-quick') +
   ' 可在同一JSON给evidence:[{id:资料精确ID,quote:支持当前判断的资料完整短原句}]，最多两条；判断和原文分开，不编引用，缺依据留空。';
 
-function extractText(result) {
+function extractText(result: ModelResult) {
   return (result.output || [])
     .filter((x) => x.type === 'message')
     .flatMap((x) => x.content || [])
@@ -23,7 +222,7 @@ function extractText(result) {
     .join('');
 }
 
-const str = (v, n) =>
+const str = (v: unknown, n: number) =>
   String(v ?? '')
     .replace(/[\u0000-\u001f]/g, ' ')
     .trim()
@@ -31,7 +230,7 @@ const str = (v, n) =>
 // One page per answer (10/22): a board keeps what fits on one screen (table 5 rows, gantt 6 — 5 in a two-panel
 // scene —, points 3); the rest becomes overflow {count,text} for the chat and `more` for the "其余 N 项见聊天框" note.
 export const BOARD_LIMITS = { rows: 5, tasks: 5, sceneTasks: 4, points: 3 };
-const keepOnePage = (board, items, limit, line) => {
+const keepOnePage = <T>(board: Board, items: T[], limit: number, line: (item: T) => string): Board => {
   const kept = items.slice(0, limit),
     rest = items.slice(limit);
   return rest.length
@@ -43,7 +242,7 @@ const keepOnePage = (board, items, limit, line) => {
       }
     : board;
 };
-export function normalizeBoard(b, depth = 0) {
+export function normalizeBoard(b: RawBoard | null | undefined, depth = 0): Board | null {
   if (!b || typeof b !== 'object') return null;
   const kind = ['points', 'table', 'bar', 'line', 'pie', 'gantt', 'stats', 'scene'].includes(b.kind)
       ? b.kind
@@ -57,9 +256,9 @@ export function normalizeBoard(b, depth = 0) {
     const panels = (b.panels || [])
       .slice(0, 2)
       .map((x) => normalizeBoard(x, depth + 1))
-      .filter(Boolean);
+      .filter((x): x is Board => Boolean(x));
     if (panels.length < 2) return panels[0] ? { ...panels[0], title: panels[0].title || title } : null;
-    const spill = panels.filter((p) => p.overflow),
+    const spill = panels.filter((p): p is Board & { overflow: Overflow } => Boolean(p.overflow)),
       scene = { kind, title, caption, panels: panels.map(({ overflow, ...p }) => p) };
     return spill.length
       ? {
@@ -98,7 +297,7 @@ export function normalizeBoard(b, depth = 0) {
     return data.length ? { kind, title, caption, unit: str(b.unit, 8), data } : null;
   }
   if (kind === 'gantt') {
-    const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+    const ok = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
     const tasks = (b.tasks || [])
       .slice(0, 16)
       .filter((t) => ok(t.start))
@@ -122,7 +321,9 @@ export function normalizeBoard(b, depth = 0) {
       : null;
   }
   const points = (Array.isArray(b.points) ? b.points : [])
-    .map((p) => (typeof p === 'string' ? { text: str(p, 60) } : { label: str(p?.label, 12), text: str(p?.text, 60) }))
+    .map((p: string | { label?: unknown; text?: unknown } | null) =>
+      typeof p === 'string' ? { text: str(p, 60) } : { label: str(p?.label, 12), text: str(p?.text, 60) },
+    )
     .filter((p) => p.text)
     .slice(0, 8);
   return points.length
@@ -130,18 +331,18 @@ export function normalizeBoard(b, depth = 0) {
         { kind: 'points', title, caption, points },
         points,
         BOARD_LIMITS.points,
-        (p) => (p.label ? p.label + '：' : '') + p.text,
+        (p: { label?: string; text: string }) => (p.label ? p.label + '：' : '') + p.text,
       )
     : null;
 }
 // Long chat text is cut at a line break, never in the middle of an item (replay C04: "Re-archit").
-export function clipLines(text, max) {
+export function clipLines(text: unknown, max: number) {
   const t = String(text || '');
   if (t.length <= max) return t;
   const cut = t.lastIndexOf('\n', max - 8);
   return (cut > max / 2 ? t.slice(0, cut) : t.slice(0, max - 8)) + '\n……（余下略）';
 }
-function jsonOf(raw) {
+function jsonOf(raw: unknown): RawOutput {
   const text = String(raw)
     .trim()
     .replace(/^```(?:json)?\s*/, '')
@@ -152,11 +353,11 @@ function jsonOf(raw) {
     throw Object.assign(Error('Slow brain returned no JSON'), { code: 'SLOW_OUTPUT_INVALID' });
   return JSON.parse(text.slice(start, end + 1));
 }
-const cleanTopic = (value) => {
+const cleanTopic = (value: RawOutput) => {
   const topic = typeof value.topic === 'string' ? value.topic.replace(/[「」"“”\s]+/g, ' ').trim() : '';
   return topic && topic.replace(/\s/g, '').length <= 16 ? topic : '';
 };
-export function parseSlowBrain(raw) {
+export function parseSlowBrain(raw: unknown): SlowParsed {
   const value = jsonOf(raw);
   if (typeof value.supplement !== 'boolean')
     throw Object.assign(Error('Slow brain decision missing'), { code: 'SLOW_OUTPUT_INVALID' });
@@ -186,12 +387,12 @@ export function parseSlowBrain(raw) {
   };
 }
 // The deep rewrite (persona/slow-deep.md): what to say (200 characters), up to two screens, the full written version.
-export function parseDeepWriter(raw) {
+export function parseDeepWriter(raw: unknown): SlowParsed {
   const value = jsonOf(raw);
   const speech = typeof value.speech === 'string' ? value.speech.trim().slice(0, 240) : '';
   const boards = (Array.isArray(value.boards) ? value.boards : value.board ? [value.board] : [])
     .map((b) => normalizeBoard(b))
-    .filter(Boolean)
+    .filter((b): b is Board => Boolean(b))
     .slice(0, 2);
   const chat =
     typeof value.chat === 'string'
@@ -211,7 +412,11 @@ export function parseDeepWriter(raw) {
 }
 
 // Server-sent events from the Responses API: yields each parsed event; resets `onChunk` on every byte received.
-export async function* sseEvents(body, onChunk = () => {}, signal = null) {
+export async function* sseEvents(
+  body: ReadableStream<Uint8Array>,
+  onChunk: () => void = () => {},
+  signal: AbortSignal | null = null,
+): AsyncGenerator<StreamEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -226,7 +431,7 @@ export async function* sseEvents(body, onChunk = () => {}, signal = null) {
       if (done) break;
       onChunk();
       buffer += decoder.decode(value, { stream: true });
-      let cut;
+      let cut: number;
       while ((cut = buffer.search(/\r?\n\r?\n/)) >= 0) {
         signal?.throwIfAborted();
         const block = buffer.slice(0, cut);
@@ -237,9 +442,9 @@ export async function* sseEvents(body, onChunk = () => {}, signal = null) {
           .map((l) => l.slice(5).trimStart())
           .join('\n');
         if (!data || data === '[DONE]') continue;
-        let event;
+        let event: StreamEvent;
         try {
-          event = JSON.parse(data);
+          event = JSON.parse(data) as StreamEvent;
         } catch {
           throw Object.assign(Error('Slow brain stream not JSON'), { code: 'SLOW_OUTPUT_INVALID' });
         }
@@ -256,7 +461,7 @@ export async function* sseEvents(body, onChunk = () => {}, signal = null) {
 // the caller cancelling are not: retrying would fail the same way.
 // A refusal is its own case (MODEL_REFUSAL): resending the same request does not help, so the retry
 // leaves out the background (meeting transcript and materials), keeping the brief and the ontology.
-export const retryable = (error) => {
+export const retryable = (error: SlowError | null | undefined) => {
   const code = String(error?.code || '');
   if (code === 'SLOW_CANCELLED' || code === 'SLOW_CONTEXT_CHANGED') return false;
   if (/^SLOW_HTTP_4\d\d$/.test(code)) return code === 'SLOW_HTTP_408' || code === 'SLOW_HTTP_429';
@@ -264,13 +469,13 @@ export const retryable = (error) => {
 };
 // How long to wait before the retry: a busy gateway gets a pause (its Retry-After, at most 5 s);
 // anything else is retried at once (a stall has already cost its waiting time).
-export const retryDelayMs = (error) => {
+export const retryDelayMs = (error: SlowError) => {
   const code = String(error?.code || '');
   if (!/^SLOW_HTTP_(429|502|503|504)$/.test(code)) return 0;
   const after = Number(error.retryAfter);
   return Number.isFinite(after) && after >= 0 ? Math.min(after * 1000, 5000) : 1500;
 };
-const tooLong = (text) => /context|token|too long|too large|length|超出|过长/i.test(String(text || ''));
+const tooLong = (text: unknown) => /context|token|too long|too large|length|超出|过长/i.test(String(text || ''));
 
 // stallMs: no byte at all for this long is a stall. While the model has announced it is reasoning it
 // legitimately sends nothing (measured 2026-10-21 on TokenHub: up to 10 s at medium, 17 s at high on a
@@ -280,8 +485,8 @@ const tooLong = (text) => /context|token|too long|too large|length|超出|过长
 // one-line question), so for Claude the wait for the first byte is a thinking phase too.
 // Claude Sonnet 5.5 (user 10-27: Opus was tried and doubled the slow brain's time under replay load, 22.6 s vs 10.6 s).
 export const slowModelDefault = 'wangsu/claude-sonnet-5-5';
-const isClaude = (model) => /claude/i.test(String(model));
-export function slowEndpoint(base, model) {
+const isClaude = (model: unknown) => /claude/i.test(String(model));
+export function slowEndpoint(base: string, model: string) {
   const root = base.replace(/\/?$/, '/');
   return new URL(
     isClaude(model)
@@ -290,7 +495,7 @@ export function slowEndpoint(base, model) {
   );
 }
 // Anthropic stream -> the same shape the Responses path returns.
-export function claudeEvent(event, state) {
+export function claudeEvent(event: StreamEvent, state: ClaudeState) {
   if (event.type === 'message_start') state.usage = { ...state.usage, ...event.message?.usage };
   if (event.type === 'content_block_start')
     state.thinking = event.content_block?.type === 'thinking' || event.content_block?.type === 'redacted_thinking';
@@ -307,7 +512,7 @@ export function claudeEvent(event, state) {
 }
 // A failure of the model's channel (no bytes, network, gateway 5xx, rate limit), not of the request itself:
 // retried on the backup model instead of the same channel (10/22: the Claude channel stalled for minutes).
-const channelFault = (code) =>
+const channelFault = (code: unknown) =>
   /^SLOW_(STALLED|NETWORK|INCOMPLETE|FAILED_EVENT|HTTP_(408|429|5\d\d))$/.test(String(code || ''));
 // redact: the shared sensitive-rules filter (redaction.ts), applied to briefing, sources and transcript.
 // notes: extra standing instructions (capabilities.ts), appended to the system instructions.
@@ -335,9 +540,9 @@ export function createSlowBrain({
   webSearch = null,
   resolvePrompt = null,
   resolveInput = () => ({}),
-} = {}) {
+}: SlowBrainOptions = {}) {
   if (!key || !base) return null;
-  const target = (name) => {
+  const target = (name: string): ModelTarget => {
     const endpoint = slowEndpoint(base, name);
     if (
       !(
@@ -352,7 +557,21 @@ export function createSlowBrain({
   const primary = target(model),
     backup = fallbackModel && fallbackModel !== model ? target(fallbackModel) : null;
   // One streamed call. No overall limit while it keeps sending; stallMs without any byte is a stall.
-  const once = async ({ body, signal, trace, to, validateInput = () => true, onFirstByte = () => {} }) => {
+  const once = async ({
+    body,
+    signal,
+    trace,
+    to,
+    validateInput = () => true,
+    onFirstByte = () => {},
+  }: {
+    body: RequestBody;
+    signal?: AbortSignal;
+    trace: SlowTrace;
+    to: ModelTarget;
+    validateInput?: ValidateInput;
+    onFirstByte?: () => void;
+  }): Promise<SlowParsed> => {
     const { claude, endpoint } = to;
     let authorized = false;
     try {
@@ -368,11 +587,11 @@ export function createSlowBrain({
       ...body.captureFacts,
     });
     let executionStatus = 'succeeded',
-      executionCode = null;
+      executionCode: string | null = null;
     const local = new AbortController();
     const requestSignal = AbortSignal.any([local.signal, ...(signal ? [signal] : [])]);
     let stalled = false,
-      timer,
+      timer: ReturnType<typeof setTimeout> | undefined,
       thinking = claude,
       gotByte = false;
     const arm = () => {
@@ -393,7 +612,7 @@ export function createSlowBrain({
       }
       arm();
     };
-    const fail = (error) => {
+    const fail = (error: SlowError | undefined): SlowError => {
       if (signal?.aborted) return Object.assign(Error('Slow brain cancelled'), { code: 'SLOW_CANCELLED' });
       if (stalled)
         return Object.assign(
@@ -439,9 +658,9 @@ export function createSlowBrain({
       }
       arm();
       if (claude) {
-        const state = { text: '', usage: {}, stop: null, thinking: true };
+        const state: ClaudeState = { text: '', usage: {}, stop: null, thinking: true };
         let done = false;
-        for await (const event of sseEvents(response.body, onByte, requestSignal)) {
+        for await (const event of sseEvents(response.body as ReadableStream<Uint8Array>, onByte, requestSignal)) {
           capture.event(event);
           if (claudeEvent(event, state)) {
             done = true;
@@ -462,8 +681,8 @@ export function createSlowBrain({
         requestSignal.throwIfAborted();
         return parsed;
       }
-      let result = null;
-      for await (const event of sseEvents(response.body, onByte, requestSignal)) {
+      let result: ModelResult | null | undefined = null;
+      for await (const event of sseEvents(response.body as ReadableStream<Uint8Array>, onByte, requestSignal)) {
         capture.event(event);
         if (event.item?.type === 'reasoning') {
           thinking = event.type === 'response.output_item.added';
@@ -498,7 +717,7 @@ export function createSlowBrain({
       requestSignal.throwIfAborted();
       return parsed;
     } catch (error) {
-      const failure = fail(error);
+      const failure = fail(error as SlowError);
       executionCode = failure.code ?? 'SLOW_NETWORK';
       executionStatus = executionCode === 'SLOW_CANCELLED' ? 'cancelled' : 'failed';
       throw failure;
@@ -535,13 +754,13 @@ export function createSlowBrain({
     onSearch = () => {},
     onWebLookup = () => {},
     inputOrigins = {},
-  }) => {
+  }: SlowInput) => {
     if (signal?.aborted) throw Object.assign(Error('Slow brain cancelled'), { code: 'SLOW_CANCELLED' });
     // 新逻辑调用冻结一次本场控制；正在运行的重试不跟随界面保存变化。
     const inputControl = structuredClone(resolveInput());
     const initialHistoryCount = messageWindow?.messages?.length ?? 0;
     if (inputControl.excluded?.includes('history') && messageWindow) messageWindow = { ...messageWindow, messages: [] };
-    let search = null;
+    let search: WebResearch | null = null;
     if (webSearch?.apiKey) {
       try {
         search = await researchWeb({
@@ -573,7 +792,7 @@ export function createSlowBrain({
       };
       onSearch(search);
     }
-    const chosen = ['low', 'medium', 'high'].includes(requested) ? requested : effort;
+    const chosen = ['low', 'medium', 'high'].includes(String(requested)) ? String(requested) : effort;
     const started = Date.now();
     // share < 1 keeps only the newest part of the transcript and the first sources (after "input too long");
     // lean (after a refusal) drops the background: no transcript, no meeting materials, brief and ontology only.
@@ -617,13 +836,14 @@ export function createSlowBrain({
           : '') +
         (notes ? '\n\n' + notes : ''),
     );
-    let resolved = { instructions: baseSystem, prompt: null };
+    let resolved: ResolvedPrompt = { instructions: baseSystem, prompt: null };
     if (resolvePrompt) {
       try {
         resolved = await resolvePrompt({ role: mode, baseSystem, signal, scope: executionContext });
         if (typeof resolved?.instructions !== 'string' || !resolved.instructions)
           throw Object.assign(Error('Invalid compiled prompt'), { code: 'PROMPT_COMPILE_INVALID' });
-      } catch (error) {
+      } catch (caught) {
+        const error = caught as CodedError | undefined;
         if (signal?.aborted) throw Object.assign(Error('Slow brain cancelled'), { code: 'SLOW_CANCELLED' });
         if (error?.code === 'PROMPT_SCOPE_CHANGED')
           throw Object.assign(Error('Model input context changed'), { code: 'SLOW_CONTEXT_CHANGED' });
@@ -636,7 +856,7 @@ export function createSlowBrain({
             version: null,
             isFallback: true,
             requested: null,
-            reason: /^PROMPT_[A-Z_]+$/u.test(error?.code || '') ? error.code : 'PROMPT_FETCH_FAILED',
+            reason: /^PROMPT_[A-Z_]+$/u.test(error?.code || '') ? error?.code : 'PROMPT_FETCH_FAILED',
           },
         };
       }
@@ -646,7 +866,13 @@ export function createSlowBrain({
     const prompt = resolved.prompt
       ? { ...resolved.prompt, compiledHash: createHash('sha256').update(instructions).digest('hex') }
       : null;
-    const capture = createExecutionCapture({ context: executionContext, sources, prompt, redact, onExecution });
+    const capture = (createExecutionCapture as unknown as CreateExecutionCapture)({
+      context: executionContext,
+      sources,
+      prompt,
+      redact,
+      onExecution,
+    });
     const trace = {
       model,
       effort: chosen,
@@ -658,9 +884,9 @@ export function createSlowBrain({
       executions: capture.records,
       captureStats: capture.stats,
       ...(search ? { webSearch: search } : {}),
-    };
+    } as SlowTrace;
     Object.defineProperty(trace, 'capture', { value: capture });
-    const bodyFor = (t, input, level = chosen) => {
+    const bodyFor = (t: ModelTarget, input: string, level = chosen): RequestBody => {
       const maxOutput = (t.claude ? 16000 : 6000) * outputScale;
       const context = contextFor(share, lean);
       const messages = buildDialogue(messageWindow, {
@@ -724,21 +950,21 @@ export function createSlowBrain({
       });
       return body;
     };
-    const lower = { high: 'medium', medium: 'low' };
+    const lower: Record<string, string> = { high: 'medium', medium: 'low' };
     // The primary, and after hedgeMs without a byte also the backup; the first complete answer wins.
     const raced = () =>
-      new Promise((resolve, reject) => {
+      new Promise<{ parsed: SlowParsed; used: ModelTarget; hedged?: boolean }>((resolve, reject) => {
         const a = new AbortController(),
           b = new AbortController(),
-          sig = (c) => AbortSignal.any([c.signal, ...(signal ? [signal] : [])]);
+          sig = (c: AbortController) => AbortSignal.any([c.signal, ...(signal ? [signal] : [])]);
         let done = false,
           firstByte = false,
           hedged = false,
-          primaryError = null,
-          backupError = null,
-          timer,
-          longTimer;
-        const finish = (fn) => {
+          primaryError: SlowError | null = null,
+          backupError: SlowError | null = null,
+          timer: ReturnType<typeof setTimeout> | undefined,
+          longTimer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (fn: () => void) => {
           if (done) return;
           done = true;
           timers.clearTimeout(timer);
@@ -750,7 +976,7 @@ export function createSlowBrain({
             finish(() =>
               reject(
                 Object.assign(
-                  primaryError,
+                  primaryError!,
                   hedged
                     ? {
                         hedged: true,
@@ -758,14 +984,14 @@ export function createSlowBrain({
                           {
                             channel: 'primary',
                             model: primary.model,
-                            code: primaryError.code || 'SLOW_NETWORK',
-                            ...(primaryError.thinking != null ? { thinking: primaryError.thinking } : {}),
+                            code: primaryError!.code || 'SLOW_NETWORK',
+                            ...(primaryError!.thinking != null ? { thinking: primaryError!.thinking } : {}),
                           },
                           {
                             channel: 'backup',
-                            model: backup.model,
-                            code: backupError.code || 'SLOW_NETWORK',
-                            ...(backupError.thinking != null ? { thinking: backupError.thinking } : {}),
+                            model: backup!.model,
+                            code: backupError!.code || 'SLOW_NETWORK',
+                            ...(backupError!.thinking != null ? { thinking: backupError!.thinking } : {}),
                           },
                         ],
                       }
@@ -798,19 +1024,19 @@ export function createSlowBrain({
               bothFailed();
             },
           );
-        const startBackup = (why, afterMs) => {
+        const startBackup = (why: string, afterMs: number) => {
           if (done || hedged) return;
           hedged = true;
-          const hTrace = { ...trace, model: backup.model };
+          const hTrace = { ...trace, model: backup!.model };
           Object.defineProperty(hTrace, 'capture', { value: trace.capture });
-          onHedge({ afterMs, model: backup.model, why });
+          onHedge({ afterMs, model: backup!.model, why });
           Promise.resolve()
             .then(() =>
               once({
-                body: bodyFor(backup, trace.input, lower[chosen] || chosen),
+                body: bodyFor(backup!, trace.input, lower[chosen] || chosen),
                 signal: sig(b),
                 trace: hTrace,
-                to: backup,
+                to: backup!,
                 validateInput,
               }),
             )
@@ -819,7 +1045,7 @@ export function createSlowBrain({
                 finish(() => {
                   a.abort();
                   trace.usage = hTrace.usage;
-                  resolve({ parsed, used: backup, hedged: true });
+                  resolve({ parsed, used: backup!, hedged: true });
                 }),
               (error) => {
                 backupError = error;
@@ -862,7 +1088,8 @@ export function createSlowBrain({
           },
           trace,
         };
-      } catch (error) {
+      } catch (caught) {
+        const error = caught as SlowError;
         if (error.errors) trace.channelErrors = error.errors;
         error.trace = { ...trace };
         // After a hedge both channels already had their try.
@@ -923,11 +1150,21 @@ export function createVisualGen({
   transport = fetch,
   timeoutMs = 30000,
   redact = (text) => text,
-} = {}) {
+}: ModelCallOptions = {}) {
   if (!key || !base) return null;
   const chat = !/gpt/i.test(model);
   const endpoint = new URL(base.replace(/\/?$/, '/') + (chat ? 'chat/completions' : 'responses'));
-  return async ({ sources = [], transcript = '', question, signal }) => {
+  return async ({
+    sources = [],
+    transcript = '',
+    question,
+    signal,
+  }: {
+    sources?: Source[];
+    transcript?: string;
+    question: string;
+    signal?: AbortSignal;
+  }) => {
     const input = [
       '【资料】\n' +
         (sources.length
@@ -970,7 +1207,9 @@ export function createVisualGen({
     });
     if (!response.ok)
       throw Object.assign(Error('Visual HTTP ' + response.status), { code: 'VISUAL_HTTP_' + response.status });
-    const result = await response.json();
+    const result = (await response.json()) as ModelResult & {
+      choices?: { finish_reason?: string; message?: { content?: string } }[];
+    };
     // A refusal is reported as such (the visual is simply not shown), not as a malformed board.
     if (
       chat
@@ -1014,10 +1253,10 @@ export function createEarlierSummarizer({
   transport = fetch,
   timeoutMs = 90000,
   redact = (text) => text,
-} = {}) {
+}: ModelCallOptions = {}) {
   if (!key || !base) return null;
   const endpoint = new URL(base.replace(/\/?$/, '/') + 'responses');
-  return async ({ text, previous = '', signal }) => {
+  return async ({ text, previous = '', signal }: { text: unknown; previous?: string; signal?: AbortSignal }) => {
     const input =
       '【已有摘要】\n' + (redact(previous) || '（无）') + '\n\n【更早的会议记录】\n' + redact(String(text || ''));
     const response = await transport(endpoint, {
@@ -1037,7 +1276,7 @@ export function createEarlierSummarizer({
     });
     if (!response.ok)
       throw Object.assign(Error('Summary HTTP ' + response.status), { code: 'SUMMARY_HTTP_' + response.status });
-    const result = await response.json();
+    const result = (await response.json()) as ModelResult;
     if (
       result.incomplete_details?.reason === 'content_filter' ||
       (result.output || []).some((o) => (o.content || []).some((c) => c.type === 'refusal'))

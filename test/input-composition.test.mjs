@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.ts';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createDeepThinker } from '../packages/dialogue/src/deep-think.ts';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';

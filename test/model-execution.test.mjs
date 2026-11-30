@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.ts';
 
 const payload = JSON.stringify({ supplement: true, speech: '合成回答', chat: '' });
 const answer = () =>

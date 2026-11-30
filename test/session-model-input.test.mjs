@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { finishSpokenAnswer, useRealtime } from './helpers/fast-slow-internals.mjs';
-import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.ts';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
 import { fastslowRecordedEventTypes } from '../packages/dialogue/src/fastslow-event-policy.ts';

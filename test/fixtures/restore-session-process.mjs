@@ -4,7 +4,7 @@ import { MeetingSession } from '../../packages/session/src/session.mjs';
 import { readExecutionFromStore } from '../../packages/session/src/execution-archive.mjs';
 import { FastSlowAgent } from '../../packages/dialogue/src/fast-slow.mjs';
 import { useRealtime } from '../helpers/fast-slow-internals.mjs';
-import { createSlowBrain } from '../../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain } from '../../packages/dialogue/src/slow-brain.ts';
 import { validateMeetingInput } from '../../packages/knowledge/src/input-scope.ts';
 import { fastslowRecordedEventTypes } from '../../packages/dialogue/src/fastslow-event-policy.ts';
 

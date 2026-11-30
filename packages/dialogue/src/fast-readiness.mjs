@@ -1,4 +1,4 @@
-import { slowEndpoint, sseEvents, claudeEvent, slowModelDefault } from './slow-brain.mjs';
+import { slowEndpoint, sseEvents, claudeEvent, slowModelDefault } from './slow-brain.ts';
 
 // A model's confidence is a routing score, not a measured probability of being
 // correct. Quoted, current evidence is required as a separate release gate.

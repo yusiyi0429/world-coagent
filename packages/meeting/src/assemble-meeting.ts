@@ -18,7 +18,7 @@ import {
   createVisualGen,
   parseDeepWriter,
   slowModelDefault,
-} from '@nexus/dialogue/slow-brain.mjs';
+} from '@nexus/dialogue/slow-brain.ts';
 
 type Config = Record<string, string | undefined>;
 type UntypedJs = any;

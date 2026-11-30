@@ -1,5 +1,5 @@
 import { readConfig, validateLiveConfig } from '@nexus/config/env.mjs';
-import { createSlowBrain } from '@nexus/dialogue/slow-brain.mjs';
+import { createSlowBrain } from '@nexus/dialogue/slow-brain.ts';
 import { SpeechClient } from '@nexus/session/speech.mjs';
 import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.ts';
 import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';

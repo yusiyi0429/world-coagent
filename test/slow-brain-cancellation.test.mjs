@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSlowBrain, parseSlowBrain, sseEvents } from '../packages/dialogue/src/slow-brain.mjs';
+import { createSlowBrain, parseSlowBrain, sseEvents } from '../packages/dialogue/src/slow-brain.ts';
 
 const output = JSON.stringify({ supplement: true, speech: '公开合成回答', chat: '' });
 const protocols = ['claude-synthetic', 'responses-synthetic'];
