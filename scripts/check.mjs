@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -5,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const files = [];
+const modules = [];
 async function visit(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (['node_modules', '.runtime', '.archify'].includes(entry.name)) continue;
     const path = resolve(directory, entry.name);
     if (entry.isDirectory()) await visit(path);
     else if (/\.(mjs|js)$/.test(entry.name)) files.push(path);
+    if (/\.(mjs|js|ts)$/.test(entry.name)) modules.push(path);
   }
 }
 await visit(root);
@@ -31,5 +34,37 @@ for (const file of files) {
     }
   }
 }
-console.log(JSON.stringify({ syntaxChecked: files.length, failed }));
+function resolveStaticImport(file, specifier) {
+  if (specifier.startsWith('.')) return resolve(dirname(file), specifier);
+  const workspace = specifier.match(/^@nexus\/([^/]+)\/(.+)$/);
+  if (!workspace) return undefined;
+  const path = resolve(root, 'packages', workspace[1], 'src', workspace[2]);
+  return existsSync(path) ? path : undefined;
+}
+const imports = new Map();
+for (const file of modules) {
+  const text = await readFile(file, 'utf8');
+  const targets = [...text.matchAll(/(?:\bfrom\s*|\bimport\s+)['"]([^'"]+)['"]/g)]
+    .map((match) => resolveStaticImport(file, match[1]))
+    .filter(Boolean);
+  imports.set(file, targets);
+}
+const visitState = new Map();
+const cycles = [];
+function findCycles(file, stack) {
+  visitState.set(file, 'active');
+  stack.push(file);
+  for (const target of imports.get(file) || []) {
+    if (visitState.get(target) === 'active') cycles.push(stack.slice(stack.indexOf(target)).concat(target));
+    else if (!visitState.has(target)) findCycles(target, stack);
+  }
+  stack.pop();
+  visitState.set(file, 'done');
+}
+for (const file of modules) if (!visitState.has(file)) findCycles(file, []);
+for (const cycle of cycles) {
+  failed = true;
+  console.error('Import cycle: ' + cycle.map((path) => path.slice(root.length + 1)).join(' -> '));
+}
+console.log(JSON.stringify({ syntaxChecked: files.length, importCycles: cycles.length, failed }));
 if (failed) process.exitCode = 1;
