@@ -78,7 +78,6 @@ export function createAfterMeetingRuntime({
   const packetAdapters = (packet, { forWorld = !!worldReturn } = {}) => ({
     meetings: { get: async () => packet.meeting },
     artifacts: { discover: async () => ({ status: 'ready' }), read: async () => [packet.source] },
-    summary: { generate: async () => ({ items: [] }) },
     minutes: {
       officialSummary: packet.officialSummary || null,
       objectCandidates: packet.objectCandidates || [],
@@ -90,7 +89,7 @@ export function createAfterMeetingRuntime({
           objectCandidates: packet.objectCandidates || [],
         }),
     },
-    world: { map: async () => ({ mappings: [], objects: [] }), returnEnabled: forWorld },
+    world: { returnEnabled: forWorld },
   });
   const advanceJob = async (jobKey, adapters, signal) => {
     for (let i = 0; i < 5; i++) {

@@ -244,9 +244,7 @@ test('a publishable draft cannot silently omit a verified official action', asyn
     const adapters = {
       meetings: { get: async () => meeting },
       artifacts: { discover: async () => ({ status: 'ready' }), read: async () => [source] },
-      summary: { generate: async () => ({ items: [] }) },
       minutes: { officialSummary: official, generate: async () => select(++tries > 1)() },
-      world: { map: async () => ({ mappings: [], objects: [] }) },
     };
     const step = () => runAfterMeetingStep(queue, adapters, { clock: () => now, pollMs: 5000, jobKey: job.key });
     for (let phase = 0; phase < 3; phase++) await step();

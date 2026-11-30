@@ -1,6 +1,6 @@
 import { abortable } from '@nexus/session/abortable.mjs';
 import { digest } from './queue.mjs';
-import { validateStatements, validateSources, planSharing, planWorldEvents } from './contracts.mjs';
+import { validateSources } from './contracts.mjs';
 import { assertOfficialMinutesCoverage, generateMinutesDraft, renderMinutesDraftXml } from './minutes-draft.mjs';
 import { normalizeWorldCandidates } from './world-candidates.mjs';
 const safeCode = (e) =>
@@ -75,16 +75,6 @@ export async function runAfterMeetingStep(
       return save('summarize');
     }
     if (job.phase === 'summarize') {
-      const draft = await call(() =>
-        adapters.summary.generate({ meeting: data.meeting, sources: data.sources, signal }),
-      );
-      data.statements = validateStatements(draft, data.sources, {
-        participants: data.meeting.participants || [],
-        defaultScope: input.scopePolicy?.verified ? input.scopePolicy.defaultScope : 'unknown',
-        mixedSimulationMeeting: /模拟|示例|演示/u.test(data.meeting.title || ''),
-        meetingStart: data.meeting.startedAt,
-        meetingEnd: data.meeting.endedAt,
-      });
       if (adapters.minutes?.generate) {
         let selected;
         const minutesDraft = await call(() =>
@@ -121,26 +111,18 @@ export async function runAfterMeetingStep(
           externalWrites: false,
         };
       }
-      data.provisional = { ...data.provisional, status: 'source_linked_draft', statements: data.statements };
+      data.provisional = { ...data.provisional, status: 'source_linked_draft' };
       return save('plan');
     }
     if (job.phase === 'plan') {
-      const statements = data.statements.accepted,
-        sharePlan = planSharing(statements, data.sources, data.meeting.participants || []);
-      const mapping = await call(() => adapters.world.map({ statements, meeting: data.meeting, signal }));
-      const world = planWorldEvents(statements, mapping.mappings || [], mapping.objects || [], input);
       data.final = {
         status: 'dry_run',
         meetingId: input.meetingId,
         sourceFingerprint: data.sourceFingerprint,
-        statements: data.statements,
-        sharePlan,
-        world,
         sourceRevision: input.sourceRevision,
         ...(data.minutes ? { minutes: data.minutes } : {}),
         externalWrites: false,
       };
-      data.nextMeetingReadback = world.nextMeetingReadback;
       return save('ready', { state: 'ready' });
     }
     throw Object.assign(Error(), { code: 'UNKNOWN_PHASE' });
