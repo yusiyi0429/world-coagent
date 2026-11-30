@@ -10,6 +10,7 @@ test('questions about the previous meeting use the company record and reject cha
   let supportsCompanyContext = true;
   const reader = new WorldReader({
     token:'synthetic-read-only',
+    origin:'https://world.test',
     includeContext:true,
     transport:async (url, options)=>{
       const path = new URL(url).pathname;

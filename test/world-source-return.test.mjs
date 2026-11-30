@@ -19,7 +19,7 @@ function state(){
 async function fixture(run){
   const directory=await mkdtemp(join(tmpdir(),'nexus-world-return-')),tokenFile=join(directory,'service.token'),file=join(directory,'queue.sqlite');
   await writeFile(tokenFile,'synthetic-own-service-secret',{mode:0o600});let queue=new AfterMeetingQueue(file);
-  const ctx={tokenFile,get queue(){return queue;},writer:transport=>createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',transport}),restart(){queue.close();queue=new AfterMeetingQueue(file);}};
+  const ctx={tokenFile,get queue(){return queue;},writer:transport=>createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',origin:'https://world.test',transport}),restart(){queue.close();queue=new AfterMeetingQueue(file);}};
   try{await run(ctx);}finally{queue.close();await rm(directory,{recursive:true,force:true});}
 }
 

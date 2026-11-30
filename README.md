@@ -69,6 +69,7 @@ npm run smoke:live -- --voice
 | --- | --- |
 | `MEETING_MODEL_API_KEY`、`MEETING_MODEL_BASE_URL` | 从授权配置文件导入，供模型调用 |
 | `VOLC_SPEECH_API_KEY`、ASR/TTS resource ID | 从授权配置文件导入，供语音调用 |
+| `MEETING_WORLD_URL` | world 服务的地址，只写 origin，如 `https://world.example.com`；本机验收环境可用 `http://localhost:<端口>`。读和会后回流共用 |
 | `MEETING_WORLD_READ_TOKEN` | 从授权配置文件导入；本地读取由 `NEXUS_LOCAL_WORLD` 控制 |
 | `LANGSMITH_*` | 从授权配置文件导入；离线模式不启用追踪 |
 | `LANGFUSE_*` | Langfuse 云追踪，`LANGFUSE_TRACING=true` 且成对密钥齐备时启用；与 LangSmith 各自按明确配置开启 |

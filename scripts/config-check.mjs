@@ -4,7 +4,7 @@ import {readConfig, validateLiveConfig, resolveStorageConfig, projectRoot} from 
 
 const config = readConfig();
 const names = ['MEETING_MODEL_API_KEY', 'MEETING_MODEL_BASE_URL', 'VOLC_SPEECH_API_KEY',
-  'VOLC_ASR_RESOURCE_ID', 'VOLC_TTS_RESOURCE_ID', 'MEETING_WORLD_READ_TOKEN', 'LANGSMITH_API_KEY',
+  'VOLC_ASR_RESOURCE_ID', 'VOLC_TTS_RESOURCE_ID', 'MEETING_WORLD_URL', 'MEETING_WORLD_READ_TOKEN', 'LANGSMITH_API_KEY',
   'NEXUS_CONTROL_TOKEN', 'NEXUS_CAMERA_TOKEN', 'BOCHA_API_KEY'];
 const fields = Object.fromEntries(names.map(name => [name, Boolean(config[name]?.trim())]));
 let mode = null;

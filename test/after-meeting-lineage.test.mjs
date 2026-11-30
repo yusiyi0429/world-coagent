@@ -29,7 +29,7 @@ async function fixture(run,{loseCorrectionOnce=false}={}){
     select.enabled=true;select.redact=text=>text;
     const binding={scope_id:ids.scope,principal_id:ids.person};
     const connection={binding,grant:{selection_id:ids.selection,selection_version:1},selection:{choice:{source:{source_id:'doc-one'},version_scope:'authorized_increments',history:{start_at:'2026-10-01T00:00:00Z',end_at:null}}},write_available:true};
-    const writer=createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',transport:async(url,options)=>{
+    const writer=createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',origin:'https://world.test',transport:async(url,options)=>{
       const path=new URL(url).pathname;
       if(path.endsWith('/connection'))return Response.json(connection);
       if(path.endsWith('/result')){

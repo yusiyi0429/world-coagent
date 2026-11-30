@@ -32,7 +32,7 @@ async function scenario({unverified=false,important=false,tamper=false,unknownOn
     };
     select.enabled=true;select.redact=text=>text;
     const binding={scope_id:ids.scope,principal_id:ids.person},meta={binding,grant:{selection_id:ids.selection,selection_version:1},selection:{choice:{source:{source_id:'doc-one'},version_scope:'selected_snapshot'}},write_available:true};
-    const worldReturn=createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',transport:async(url,options)=>{
+    const worldReturn=createWorldSourceReturn({queue,tokenFile,binding,sourceId:'doc-one',origin:'https://world.test',transport:async(url,options)=>{
       const path=new URL(url).pathname;assert.ok(path.startsWith('/v1/world-service/sources/'));
       if(path.endsWith('/connection'))return Response.json(meta);
       if(path.endsWith('/result'))return Response.json({import:record,source_authorization_current:true,decision_verification:decision,task_verification:needsPerson?null:{recorded:true,readback:'verified'}});

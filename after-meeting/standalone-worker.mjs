@@ -7,6 +7,7 @@ import {isIP} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createMeetingObjectReader} from './object-association.mjs';
 import {WorldReader} from '@nexus/session/world.mjs';
+import {worldOrigin} from '@nexus/config/env.mjs';
 import {createWorldSourceReturn} from './world-source-return.mjs';
 import {sourceUploadFingerprint} from './official-minutes.mjs';
 import {AfterMeetingQueue,digest} from './queue.mjs';
@@ -147,14 +148,15 @@ export async function runStandaloneCli(args=process.argv.slice(2)){
  try{
   if(pgFile)postgresEvents=createPostgresAfterMeetingSource({connectionString:(await readFile(resolve(pgFile),'utf8')).trim(),accountId:pgAccount});
   eventDb=eventPath?new DatabaseSync(eventPath,{readOnly:true}):null;queue=new AfterMeetingQueue(queuePath);
+  const worldUrl=worldOrigin({...process.env,...env});
   const returnConfig=options['--enable-world-return']?JSON.parse(await readFile(resolve(options['--world-config-file']),'utf8')):null;
-  const worldReturn=returnConfig?createWorldSourceReturn({queue,tokenFile:returnConfig.token_file,binding:returnConfig.binding,sourceId:returnConfig.source_id}):null;
+  const worldReturn=returnConfig?createWorldSourceReturn({queue,tokenFile:returnConfig.token_file,binding:returnConfig.binding,sourceId:returnConfig.source_id,origin:worldUrl}):null;
   let worker;
   const transport=(url,options)=>{const u=new URL(url),host=u.host;if(u.hostname==='host.docker.internal'&&isIP(env.NEXUS_MODEL_GATEWAY_IP)===4){u.hostname=env.NEXUS_MODEL_GATEWAY_IP;return fetch(u,{...options,headers:{...options.headers,Host:host}});}return fetch(url,options);};
   const selector=createMinutesSelector({key:env.MEETING_MODEL_API_KEY,base:env.MEETING_MODEL_BASE_URL,enabled:selection,redact:redactor,transport,enableWorldCandidates:!!worldReturn,authorizeSources:params=>worker.authorizeSources(params)});
   const context=options['--meeting-context-file']?JSON.parse(await readFile(resolve(options['--meeting-context-file']),'utf8')):{};
   const sourceEvidence=async({meetingId})=>{const current=options['--meeting-context-file']?JSON.parse(await readFile(resolve(options['--meeting-context-file']),'utf8')):context;return current.meetings?.[meetingId]?.verbatimEvidence||null;};
-  const world=new WorldReader({token:env.MEETING_WORLD_READ_TOKEN});
+  const world=new WorldReader({token:env.MEETING_WORLD_READ_TOKEN,origin:worldUrl});
   // Each request is a GET for a material-bound exact ID; never WorldReader.list/current-month search.
   const objectReader=async({meeting,anchors,signal})=>createMeetingObjectReader({getHead:(id,{signal})=>world.get('/v1/world/objects/'+id,signal),bindings:async()=>[...anchors,...(context.meetings?.[meeting.id]?.anchors||[])]})({meeting,signal});
   worker=createStandaloneWorker({queue,eventDb,eventSourceId:eventPath,postgresEvents,sourceAdapter:createFeishuSourceAdapter({cli,sourceEvidence}),objectReader,selector,enableSelection:selection,publicationEnabled:publication,publicationAdapter:publication?createWikiPublicationAdapter({cli}):null,notificationsEnabled:notifications,notificationAdapter:notifications?createMinutesNotificationAdapter({cli}):null,pollMs,target,worldReturn});

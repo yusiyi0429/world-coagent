@@ -5,7 +5,7 @@ import {FastSlowAgent} from '../packages/meeting/src/fast-slow.mjs';
 
 test('World search keeps the requested month separate from the current-month cache',async()=>{
   const periods=[];
-  const world=new WorldReader({token:'fixture',clock:()=>Date.parse('2026-11-05T08:00:00+08:00'),
+  const world=new WorldReader({token:'fixture',origin:'https://world.test',clock:()=>Date.parse('2026-11-05T08:00:00+08:00'),
     transport:async(url)=>{
       const query=new URL(url).searchParams;
       if(query.get('type')==='Mission')periods.push(query.get('period'));

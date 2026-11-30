@@ -21,7 +21,8 @@
 | --- | --- |
 | `NEXUS_LOCAL_MODE` | `mock`；`--live` 参数优先选择真实服务 |
 | `NEXUS_LOCAL_PORT` | `4318`，仅绑定 `127.0.0.1` |
-| `NEXUS_LOCAL_WORLD` | `0`；值为 `1` 且有凭证时启用本地 World 只读检索 |
+| `NEXUS_LOCAL_WORLD` | `0`；值为 `1` 且有凭证和地址时启用本地 World 只读检索 |
+| `MEETING_WORLD_URL` | World 服务的 origin，只接受 https，本机地址可用 http；未配置时不读写 World |
 | `NEXUS_SLOW_MODEL` | `wangsu/claude-sonnet-5-5` |
 | `NEXUS_SLOW_FALLBACK_MODEL` | `wangsu/gpt-6.1-sol`；空值关闭备用模型 |
 | `NEXUS_SLOW_HEDGE_MS` | `15000`；`0` 关闭并发备用通道 |

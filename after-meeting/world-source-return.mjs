@@ -1,7 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {digest} from './queue.mjs';
 
-const base='https://world.example.com/v1/world-service/sources';
 const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu;
 const identifier=/^[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}$/u;
 const fail=(code,status)=>Object.assign(Error(code),{code,...(status?{status}:{})});
@@ -9,9 +8,10 @@ const keyFor=(body,corrects)=>'nexus-world-source:'+digest([
   body.increment.source_id,body.increment.items[0].item_id,body.increment.items[0].item_version,corrects||null]);
 
 // Reuses the after-meeting queue's durable effects. No general action or personal credential path.
-export function createWorldSourceReturn({queue,tokenFile,binding,sourceId,transport=fetch}={}){
-  if(!queue?.reserveEffect||!queue?.settleEffect||!queue?.effect||!tokenFile||!uuid.test(binding?.scope_id||'')||!uuid.test(binding?.principal_id||'')||!identifier.test(sourceId||''))throw fail('WORLD_RETURN_CONFIG_INVALID');
+export function createWorldSourceReturn({queue,tokenFile,binding,sourceId,origin,transport=fetch}={}){
+  if(!origin||!queue?.reserveEffect||!queue?.settleEffect||!queue?.effect||!tokenFile||!uuid.test(binding?.scope_id||'')||!uuid.test(binding?.principal_id||'')||!identifier.test(sourceId||''))throw fail('WORLD_RETURN_CONFIG_INVALID');
   binding=structuredClone(binding);
+  const base=origin+'/v1/world-service/sources';
   async function request(token,path,{body,signal,selection}={}){
     let response;
     try{response=await transport(base+path,{method:body?'POST':'GET',redirect:'error',

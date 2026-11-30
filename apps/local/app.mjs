@@ -22,7 +22,7 @@ import {createTracer} from '@nexus/meeting/langsmith-trace.mjs';
 import {createTracer as createLangfuseTracer} from '@nexus/meeting/langfuse-trace.mjs';
 import {chatConfig, createChatClient, createDeepThinker} from '@nexus/meeting/deep-think.mjs';
 import {AuricleVad} from '@nexus/meeting/auricle-vad.mjs';
-import {validateLiveConfig} from '@nexus/config/env.mjs';
+import {validateLiveConfig, worldOrigin} from '@nexus/config/env.mjs';
 import {fastslowRecordedEventTypes} from '@nexus/meeting/fastslow-event-policy.mjs';
 import {sourceReferences} from '@nexus/meeting/model-dialogue.mjs';
 import {fromWorld} from '@nexus/meeting/briefing.mjs';
@@ -70,7 +70,7 @@ export function createLocalApp({config = {}, mode = 'mock', services = null, per
     key: config.MEETING_MODEL_API_KEY, base: config.MEETING_MODEL_BASE_URL,
     model: config.NEXUS_SLOW_MODEL || 'wangsu/claude-sonnet-5-5', effort: 'medium'
   };
-  const world = new WorldReader({token: config.MEETING_WORLD_READ_TOKEN, includeContext: true});
+  const world = new WorldReader({token: config.MEETING_WORLD_READ_TOKEN, origin: worldOrigin(config), includeContext: true});
   const companyAvailable = () => services?.companyAvailable?.() ?? (mode === 'mock' || config.NEXUS_LOCAL_WORLD === '1' && world.ready);
   const mock = mode === 'mock' ? createMockServices() : null;
   const runtime = services || mock || {

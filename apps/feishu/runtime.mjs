@@ -1,6 +1,6 @@
 import {requestedPeriod,beijingPeriod} from '@nexus/session/meeting-period.mjs';
 import {readCompanyProgress} from '@nexus/config/company-progress.mjs';
-import {readConfig} from '@nexus/config/env.mjs';
+import {readConfig,worldOrigin} from '@nexus/config/env.mjs';
 import {initialMeeting} from './bootstrap.mjs';
 import {explicitMeetingObjectAnchors} from '@nexus/meeting/object-anchors.mjs';
 import {AnswerEvidenceRegion} from '@nexus/meeting/answer-evidence.mjs';
@@ -132,7 +132,7 @@ console.log(JSON.stringify({type:'deep_think',enabled:Boolean(deepThink),issue:d
 const anticipator=createAnticipator({...modelConfig,effort:'medium',redact:guard.redactor('anticipate'),onDiagnostic:d=>session?.append('fastslow.briefing.anticipate_diagnostic',d)});
 // Speed first: a fast non-reasoning model draws the board (bar ~1.3 s, Gantt ~7 s measured).
 const visualGen=createVisualGen({...modelConfig,model:'aliyun/qwen3.8-flash',redact:guard.redactor('visual')});
-const world=new WorldReader({token:env.MEETING_WORLD_READ_TOKEN,includeContext:true});
+const world=new WorldReader({token:env.MEETING_WORLD_READ_TOKEN,origin:worldOrigin(env),includeContext:true});
 const microphone=new PulseMicrophone({speech});await microphone.mute();
 const player=new StreamPlayer({rate:24000});
 

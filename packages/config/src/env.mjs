@@ -17,6 +17,21 @@ export function readConfig({directory = projectRoot, environment = process.env} 
   return config;
 }
 
+// world 的地址只来自 MEETING_WORLD_URL。返回规范化的 origin，未配置时返回 null。
+// 只接受 https；本机验收环境是 http，所以本机地址例外。
+export function worldOrigin(config) {
+  const raw = (config.MEETING_WORLD_URL ?? '').trim();
+  if (!raw) return null;
+  const invalid = () => Object.assign(new Error('MEETING_WORLD_URL must be an https origin'), {code: 'WORLD_URL_INVALID'});
+  if (isPlaceholderValue(raw)) throw invalid();
+  let url;
+  try {url = new URL(raw);} catch {throw invalid();}
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!(url.protocol === 'https:' || url.protocol === 'http:' && local)) throw invalid();
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) throw invalid();
+  return url.origin;
+}
+
 const STORAGE_BACKENDS = ['postgres', 'memory'];
 const POSTGRES_URL_SCHEMES = ['postgresql://', 'postgres://'];
 

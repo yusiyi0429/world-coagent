@@ -5,12 +5,13 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 function words(value){return new Set([...(value.toLowerCase().match(/[a-z0-9]{2,}/g)||[]),...[...value.matchAll(/(?=([\u3400-\u9fff]{2}))/g)].map(m=>m[1])]);}
 const score=(query,value)=>{const known=words(value);return [...words(query)].filter(x=>known.has(x)).length;};
 export class WorldReader {
-  constructor({token,transport=fetch,clock=Date.now,includeContext=false}={}){this.token=token;this.transport=transport;this.clock=clock;this.catalogs=new Map();this.includeContext=includeContext;}
-  get ready(){return Boolean(this.token);}
+  constructor({token,origin,transport=fetch,clock=Date.now,includeContext=false}={}){this.token=token;this.origin=origin;this.transport=transport;this.clock=clock;this.catalogs=new Map();this.includeContext=includeContext;}
+  get ready(){return Boolean(this.token&&this.origin);}
+  url(path){if(!this.origin)throw Object.assign(Error('本体地址未配置'),{code:'WORLD_URL_MISSING'});return this.origin+path;}
   async get(path,signal){
     if(!this.token)throw Object.assign(Error('本体读取凭据未配置'),{code:'WORLD_CREDENTIAL_MISSING'});
     if(!/^\/v1\/world\/objects(?:\?[A-Za-z0-9%&_=.-]+|\/[a-f0-9-]{36}(?:\/events)?)?$/.test(path))throw Error('本体读取路径不允许');
-    const response=await this.transport('https://world-02.example.com'+path,{method:'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token}});
+    const response=await this.transport(this.url(path),{method:'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token}});
     if(!response.ok)throw Object.assign(Error('本体读取失败'),{code:'WORLD_HTTP_'+response.status,status:response.status});
     const data=await response.json();return data.data||data;
   }
@@ -40,7 +41,7 @@ export class WorldReader {
   }
   async context(objectId,question,signal){
     if(!this.token||!idPattern.test(objectId))throw Error('Invalid ontology context request');
-    const response=await this.transport('https://world-02.example.com/v1/world/objects/'+objectId+'/context',{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json'},body:JSON.stringify({question,budget:{max_chars:12000,max_events_per_object:3},recent_days:30})});
+    const response=await this.transport(this.url('/v1/world/objects/'+objectId+'/context'),{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(15000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json'},body:JSON.stringify({question,budget:{max_chars:12000,max_events_per_object:3},recent_days:30})});
     if(!response.ok)throw Object.assign(Error('本体上下文读取失败'),{code:'WORLD_CONTEXT_HTTP_'+response.status});
     const data=await response.json(),result=data.data||data,markdown=result.context_pack?.markdown||result.markdown;
     if(typeof markdown!=='string'||!markdown.trim()||markdown.length>80000)throw Error('本体上下文格式不符');
@@ -49,7 +50,7 @@ export class WorldReader {
   async companyContext(request,signal){
     if(!this.token)throw Object.assign(Error('本体读取凭据未配置'),{code:'WORLD_CREDENTIAL_MISSING'});
     if(typeof request.question!=='string'||!request.question.trim()||request.question.length>2000)throw Error('请给出2000字以内的具体公司问题');
-    const response=await this.transport('https://world-02.example.com/v1/world/company-context',{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(25000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json'},body:JSON.stringify(request)});
+    const response=await this.transport(this.url('/v1/world/company-context'),{method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(25000),...(signal?[signal]:[])]),headers:{Authorization:'Bearer '+this.token,'Content-Type':'application/json'},body:JSON.stringify(request)});
     if(!response.ok)throw Object.assign(Error('公司全局资料读取失败'),{code:'WORLD_COMPANY_CONTEXT_HTTP_'+response.status,status:response.status});
     const raw=await response.json(),result=raw.data||raw;
     if(result.interface_version!=='tkos.world-company-context/0.1'||!idPattern.test(result.scope?.scope_id||'')||!Array.isArray(result.context_pack?.materials)||typeof result.context_pack.markdown!=='string'||result.context_pack.markdown.length>200000||!Number.isInteger(result.retrieval?.scanned_headers)||!(result.retrieval.next_cursor===null||typeof result.retrieval.next_cursor==='string'&&result.retrieval.next_cursor.length<=4096)||!Array.isArray(result.gaps))throw Error('公司全局资料格式不符');
