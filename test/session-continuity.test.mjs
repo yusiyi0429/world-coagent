@@ -279,3 +279,51 @@ test('session message window keeps stable roles and clears its scope on reset', 
   session.append('fastslow.question.accepted', { answerId: randomUUID(), question: '谁负责？', kind: 'answer' });
   assert.notEqual(session.messageWindow().conversationId, history.conversationId);
 });
+
+test('delivery history carries only the two latest spoken answers', async () => {
+  const { agent, slowRequests } = fixture();
+  useRealtime(agent, { ready: true, ragText() {} });
+  for (const [question, spoken] of [
+    ['第一件是什么？', '第一件周三交付。'],
+    ['第二件是什么？', '第二件周五复盘。'],
+    ['第三件是什么？', '第三件下周验收。'],
+  ]) {
+    await agent.handleQuestion(question, { byButton: true });
+    agent.turn.spoken = spoken;
+    finishSpokenAnswer(agent);
+    await flush();
+  }
+  await agent.handleQuestion('还有别的吗？', { byButton: true });
+  const history = slowRequests.at(-1).deliveryHistory;
+  assert.doesNotMatch(history, /周三交付/);
+  assert.match(history, /问：第二件是什么？\n已播：第二件周五复盘。/);
+  assert.match(history, /问：第三件是什么？\n已播：第三件下周验收。/);
+});
+
+test('resuming a paused answer forgets what was heard of an older interrupted one', async () => {
+  const { agent, slowRequests } = fixture();
+  useRealtime(agent, { ready: true, ragText() {} });
+  await agent.handleQuestion('请比较青岚的两个方案', { byButton: true });
+  const first = agent.turn;
+  first.firstAudioAt = agent.clock();
+  first.segments = [{ text: '先说成本。', samples: 320 }];
+  first.playedBefore = 160;
+  markSpeaking(agent);
+  agent.hush();
+  await agent.handleQuestion('那交付时间呢？', { byButton: true });
+  agent.hush();
+  await agent.handleQuestion('继续说', { byButton: true });
+  assert.match(slowRequests.at(-1).question, /交付时间/);
+  assert.doesNotMatch(slowRequests.at(-1).fastAnswer, /先说/);
+});
+
+test('a pause older than two minutes is not resumed', async () => {
+  let now = 1000;
+  const { agent, slowRequests } = fixture({ clock: () => now });
+  useRealtime(agent, { ready: true, ragText() {} });
+  await agent.handleQuestion('请比较青岚的两个方案', { byButton: true });
+  agent.hush();
+  now += 121000;
+  await agent.handleQuestion('继续说', { byButton: true });
+  assert.doesNotMatch(slowRequests.at(-1).question, /青岚/);
+});

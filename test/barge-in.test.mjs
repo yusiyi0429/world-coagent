@@ -339,6 +339,9 @@ test('confirmed speech stops Nexus and records only what was heard', async () =>
   assert.equal(cut.complete, false);
   assert.equal(cut.planned, '十月目标是完成试点。负责人是林知远，周五交付。');
   assert.equal(cut.playedMs, 150);
+  const delivered = events.find((e) => e.type === 'answer.delivered').payload;
+  assert.equal(delivered.status, 'partially_spoken');
+  assert.equal(delivered.text, '十月目标是完成试点。负责人是林知');
   const generated = events.find((e) => e.type === 'answer.generated').payload;
   assert.equal(generated.text, '十月目标是完成试点。负责人是林知');
   assert.equal(generated.interrupted, true);
