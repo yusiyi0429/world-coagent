@@ -6,7 +6,7 @@ import { MeetingSession } from '@nexus/session/session.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
-import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.ts';
 import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.ts';
 import { FastWake } from '@nexus/dialogue/fast-wake.ts';
 import { slowModelDefault } from '@nexus/dialogue/slow-brain.ts';

@@ -253,7 +253,7 @@ HTTP 超时/断开只取消该请求的 ACK 等待，不移除共享写。unknow
 
 ### T4 代际隔离与 reset/join 竞态修复
 
-- **文件边界**：`apps/local/app.mjs`、`apps/feishu/runtime.mjs`、`packages/dialogue/src/fast-slow.mjs`（仅代际守卫）、`packages/feishu/src/native-captions.mjs`（仅 contextOnlyLoop 接纳门控）、相关测试（`test/local-app.test.mjs` 及新增）。
+- **文件边界**：`apps/local/app.mjs`、`apps/feishu/runtime.mjs`、`packages/dialogue/src/fast-slow.ts`（仅代际守卫）、`packages/feishu/src/native-captions.mjs`（仅 contextOnlyLoop 接纳门控）、相关测试（`test/local-app.test.mjs` 及新增）。
 - **内容**：7.1 短转换边界（transitioning 同步临界区、捕获旧句柄异步关闭、CAS 发布）；7.2 回调归属（来源身份任务创建时捕获；earlier summary generation token；contextOnlyLoop 仅在事件被接纳后调用 onEntry）；飞书 reset 补全 agent.stop/fastWake 停止；旧 generation 审计事件写回来源会议。
 - **验收**：reset 与 question 并发、双 join 逆序完成、旧 summary/ASR/board 回调不串会、resetEarlier 旧 finally 不清除新 busy；现有相关测试不回退。
 - **依赖**：无（不依赖 T1-T3；不使用持久化能力，纯编排修复）。
@@ -302,7 +302,7 @@ HTTP 超时/断开只取消该请求的 ACK 等待，不移除共享写。unknow
 1. 英文注释残留（`native-relay.mjs`、`apps/feishu/runtime.mjs`）→ 改为中文短句，遵守用户显式指令。
 2. `message-model.mjs` 导出入口置于内部函数之后 → 重排为导出在前；以行集合 diff 证明纯移动、零内容变更。
 3. 业务阈值字面量（drain 10000、批次缓存 1000、close 轮询 2ms）→ 提取具名常量，并注明与 `start.sh` 宽限期对齐。
-4. `apps/local/app.mjs` 静默 `catch{}` → 结构化失败日志，与 `fast-slow.mjs` 的 `emit` 口径一致。
+4. `apps/local/app.mjs` 静默 `catch{}` → 结构化失败日志，与 `fast-slow.ts` 的 `emit` 口径一致。
 
 保留项（判定为可接受）：世代围栏跨文件同形实现、`store.readEvents/hydrate` 纯透传（有驱动边界理由）、局部短命名。围栏聚拢列为后续事项。
 

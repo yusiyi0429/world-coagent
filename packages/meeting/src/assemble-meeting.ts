@@ -5,7 +5,7 @@ import { AuricleVad } from '@nexus/dialogue/auricle-vad.ts';
 import { MeetingBoard } from '@nexus/dialogue/board.ts';
 import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.ts';
 import { chatConfig, createChatClient, createDeepThinker } from '@nexus/dialogue/deep-think.ts';
-import { FastSlowAgent } from '@nexus/dialogue/fast-slow.mjs';
+import { FastSlowAgent } from '@nexus/dialogue/fast-slow.ts';
 import { createFastReadiness } from '@nexus/dialogue/fast-readiness.ts';
 import { createInputControls } from '@nexus/dialogue/input-controls.ts';
 import { createTracer as createLangfuseTracer } from '@nexus/observability/langfuse-trace.mjs';
@@ -160,7 +160,8 @@ export function assembleMeeting({
     onChat: ({ text, question }: Payload) => board.postChat(text, question),
     onEvent,
   } as UntypedJs);
-  const authorize = (scope: unknown, sources: unknown) => agent.canUseAnswer({ preparedContext: scope }, sources);
+  const authorize = (scope: unknown, sources?: Parameters<FastSlowAgent['canUseAnswer']>[1]) =>
+    agent.canUseAnswer({ preparedContext: scope }, sources);
   return {
     board,
     evidence,

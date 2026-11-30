@@ -7,14 +7,14 @@ export type CheckedTurn = {
   id: string;
   kind: string;
   body: string;
-  spoken: string;
+  spoken?: string;
   startedAt: number;
   sources?: unknown[];
   done?: boolean;
   cancelled?: boolean;
   closed?: string;
   bypassCloser?: boolean;
-  slowFull?: boolean;
+  slowFull?: unknown;
   slowResult?: { speech?: string; chat?: string };
   checkPending?: Promise<void>;
   checkFix?: string;
@@ -42,53 +42,53 @@ export type SelfCheck = (input: {
   silence: string;
 }) => Found | Promise<Found>;
 
-export type CorrectionJob = {
+export type CorrectionJob<T extends CheckedTurn = CheckedTurn> = {
   answerId: string;
   question: string;
-  turn: CheckedTurn | null;
+  turn: T | null;
   correction: true;
   others?: true;
   noChat?: true;
   questionEndedAt: number;
 };
 
-export type CorrectionItem = {
-  job: CorrectionJob;
+export type CorrectionItem<T extends CheckedTurn = CheckedTurn> = {
+  job: CorrectionJob<T>;
   speech: string;
   readyAt: number;
   correction: true;
   topic?: string;
 };
 
-type QueuedItem = {
-  job: { answerId: string; turn?: CheckedTurn | null };
+type QueuedItem<T extends CheckedTurn> = {
+  job: { answerId: string; turn?: T | null };
   speech: string;
   chat?: string;
   correction?: boolean;
   fix?: boolean;
 };
 
-type CorrectionQueue = {
-  putFirst: (item: CorrectionItem) => void;
-  putLast: (item: CorrectionItem) => void;
-  raiseHand: (item: CorrectionItem, reason: string) => void;
+type CorrectionQueue<T extends CheckedTurn> = {
+  putFirst: (item: CorrectionItem<T>) => void;
+  putLast: (item: CorrectionItem<T>) => void;
+  raiseHand: (item: CorrectionItem<T>, reason: string) => void;
   trySpeak: () => void;
-  items: () => QueuedItem[];
-  drop: (item: QueuedItem) => void;
+  items(): QueuedItem<T>[];
+  drop(item: QueuedItem<T>): void;
 };
 
-export type FactCorrectionHost = {
+export type FactCorrectionHost<T extends CheckedTurn> = {
   clock: () => number;
   emit: (type: string, payload: Record<string, unknown>) => void;
   isRunning: () => boolean;
   redact: (text: string) => string;
   transcript: () => TranscriptEntry[];
-  canUseAnswer: (turn: CheckedTurn) => boolean;
+  canUseAnswer: (turn: T) => boolean;
   toChat: (job: { answerId: string; question: string }, text: string, reason: string) => void;
   latestAnswerId: () => string | null;
-  closerOwns: (turn: CheckedTurn) => boolean;
+  closerOwns: (turn: T) => boolean;
   isSlowRunning: (answerId: string) => boolean;
-  queue: CorrectionQueue;
+  queue: CorrectionQueue<T>;
 };
 
 const transcriptChars = 4000;
@@ -102,14 +102,14 @@ export const correctionVersion = (speech: unknown, chat: unknown): string => {
 
 const spokenCorrection = (text: string) => (/^更正/.test(text) ? text : '更正一下：' + text);
 
-export class FactCorrection {
+export class FactCorrection<T extends CheckedTurn> {
   #checkAnswer: AnswerCheck | null;
   #selfCheck: SelfCheck | null;
-  #host: FactCorrectionHost;
+  #host: FactCorrectionHost<T>;
 
   constructor(
     { checkAnswer, selfCheck }: { checkAnswer: AnswerCheck | null; selfCheck: SelfCheck | null },
-    host: FactCorrectionHost,
+    host: FactCorrectionHost<T>,
   ) {
     this.#checkAnswer = checkAnswer;
     this.#selfCheck = selfCheck;
@@ -121,7 +121,7 @@ export class FactCorrection {
   // answer is done, the same strict check as the in-meeting correction runs on it; a confirmed error is
   // corrected aloud at the next quiet moment — "更正一下：" plus one sentence — not bound by the
   // supplement's time window. Views and supplements keep their own rules.
-  checkSpokenAnswer(turn: CheckedTurn): void {
+  checkSpokenAnswer(turn: T): void {
     const host = this.#host;
     if (!this.#checkAnswer || turn.kind !== 'answer' || !turn.spoken) return;
     // Kept so the closing word can wait for it (replay C12 r54: the check landed 0.2 s after an "add" and was said
@@ -158,7 +158,7 @@ export class FactCorrection {
   // answer is spoken and the slow brain is done (it starts before the fast answer exists, so it cannot judge it
   // itself). 10-27: "听到了" was false, the slow brain knew, and nobody heard a correction. A found error is
   // said aloud at the next quiet moment, whatever the question was (user: "说错了必须要更正").
-  selfCheckAnswer(turn: CheckedTurn): void {
+  selfCheckAnswer(turn: T): void {
     const host = this.#host;
     if (host.closerOwns(turn)) return;
     if (
@@ -193,7 +193,7 @@ export class FactCorrection {
   raiseFromParticipant({ speech, topic = '核对一个事实' }: { speech: string; topic?: string }): boolean {
     const host = this.#host;
     if (!speech || !host.isRunning()) return false;
-    const job: CorrectionJob = {
+    const job: CorrectionJob<T> = {
       answerId: 'fact:' + randomUUID(),
       question: '',
       turn: null,
@@ -202,7 +202,7 @@ export class FactCorrection {
       noChat: true,
       questionEndedAt: host.clock(),
     };
-    const item: CorrectionItem = {
+    const item: CorrectionItem<T> = {
       job,
       speech: spokenCorrection(speech),
       readyAt: host.clock(),
@@ -217,7 +217,7 @@ export class FactCorrection {
 
   // A follow-up now owns the spoken answer. Old corrections stay available in
   // writing, but cannot arrive late and repeat (or correct) the follow-up.
-  retire(turn: CheckedTurn, text: string): void {
+  retire(turn: T, text: string): void {
     const host = this.#host;
     if (turn.retiredCorrectionPosted || !host.canUseAnswer(turn)) return;
     turn.retiredCorrectionPosted = true;
@@ -233,7 +233,7 @@ export class FactCorrection {
     }
   }
 
-  #queue(turn: CheckedTurn, text: string, from: string): void {
+  #queue(turn: T, text: string, from: string): void {
     const host = this.#host;
     if (turn.cancelled) return;
     if (turn.closed === 'fix') {

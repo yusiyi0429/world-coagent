@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.ts';
 import { finishSpokenAnswer, useRealtime } from './helpers/fast-slow-internals.mjs';
 import { createSlowBrain } from '../packages/dialogue/src/slow-brain.ts';
 import { MeetingStore } from '../packages/session/src/store.mjs';

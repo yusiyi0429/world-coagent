@@ -1,13 +1,15 @@
+import type { Source } from '@nexus/knowledge/types.ts';
+
 type Timer = unknown;
 
 export type Lookup = {
   query: string;
   controller: AbortController;
   checkingWorld: boolean;
-  promise?: Promise<unknown>;
+  promise?: Promise<Source[]>;
 };
 
-type Retrieve = (query: string, options: { signal: AbortSignal; onWorldLookup: () => void }) => Promise<unknown>;
+type Retrieve = (query: string, options: { signal: AbortSignal; onWorldLookup: () => void }) => Promise<Source[]>;
 
 export type PrefetchHost = {
   setTimeout: (callback: () => void, delayMs: number) => Timer;

@@ -1,3 +1,5 @@
+import type { Source } from '@nexus/knowledge/types.ts';
+
 type Board = Record<string, unknown>;
 
 export type QueuedTurn = {
@@ -22,7 +24,7 @@ export type QueuedJob = {
   deep?: unknown;
   interjection?: boolean;
   others?: boolean;
-  inputSources?: unknown[];
+  inputSources?: Source[];
 };
 
 export type QueuedItem = {
@@ -65,7 +67,7 @@ export type SlowQueueSettings = {
   slowSpeakWindowMs: number;
 };
 
-export type SlowQueueHost = {
+export type SlowQueueHost<Item extends QueuedItem = QueuedItem> = {
   clock: () => number;
   emit: (type: string, payload: Record<string, unknown>) => void;
   showBoard: (patch: Board) => void;
@@ -75,12 +77,12 @@ export type SlowQueueHost = {
   floor: () => Floor;
   latestAnswerId: () => string | null;
   isSlowRunning: (answerId: string | null) => boolean;
-  canUseAnswer: (turn: QueuedTurn | null | undefined, sources?: unknown[]) => boolean;
-  speak: (item: QueuedItem, options: SpeakOptions) => void;
-  giveUp: (item: QueuedItem, reason: string) => void;
-  toChat: (job: QueuedJob, text: string, reason: string) => void;
+  canUseAnswer: (turn: QueuedTurn | null | undefined, sources?: Source[]) => boolean;
+  speak: (item: Item, options: SpeakOptions) => void;
+  giveUp: (item: Item, reason: string) => void;
+  toChat: (job: Item['job'], text: string, reason: string) => void;
   hasChat: () => boolean;
-  queueChat: (job: QueuedJob, text: string, reason: string) => void;
+  queueChat: (job: Item['job'], text: string, reason: string) => void;
 };
 
 const retryMs = 300;
@@ -88,22 +90,22 @@ const retryMs = 300;
 const isBusy = (floor: Floor) =>
   floor.speaking || Boolean(floor.turn && !floor.turn.done) || (floor.feeding && floor.heard) || floor.bargeActive;
 
-export class SlowQueue {
-  waitingGapItem: QueuedItem | null = null;
-  #ready: QueuedItem[] = [];
-  #backlog: QueuedItem[] = [];
-  #visibleRaised: QueuedItem | null = null;
+export class SlowQueue<Item extends QueuedItem = QueuedItem> {
+  waitingGapItem: Item | null = null;
+  #ready: Item[] = [];
+  #backlog: Item[] = [];
+  #visibleRaised: Item | null = null;
   #handShown: { topic: string } | null | undefined;
   #timer: unknown;
   #settings: SlowQueueSettings;
-  #host: SlowQueueHost;
+  #host: SlowQueueHost<Item>;
 
-  constructor(settings: SlowQueueSettings, host: SlowQueueHost) {
+  constructor(settings: SlowQueueSettings, host: SlowQueueHost<Item>) {
     this.#settings = settings;
     this.#host = host;
   }
 
-  items(): QueuedItem[] {
+  items(): Item[] {
     return [...this.#ready, ...this.#backlog];
   }
 
@@ -111,24 +113,24 @@ export class SlowQueue {
     return this.#ready.length;
   }
 
-  putFirst(item: QueuedItem): void {
+  putFirst(item: Item): void {
     this.#ready.unshift(item);
   }
 
-  putLast(item: QueuedItem): void {
+  putLast(item: Item): void {
     this.#ready.push(item);
   }
 
-  putLatestOrBacklog(item: QueuedItem): void {
+  putLatestOrBacklog(item: Item): void {
     if (this.#host.latestAnswerId() === item.job.answerId) this.#ready.push(item);
     else this.#backlog.push(item);
   }
 
-  takeReady(): QueuedItem[] {
+  takeReady(): Item[] {
     return this.#ready.splice(0);
   }
 
-  drop(item: QueuedItem): void {
+  drop(item: Item): void {
     this.#ready = this.#ready.filter((x) => x !== item);
     this.#backlog = this.#backlog.filter((x) => x !== item);
     this.syncHand();
@@ -282,7 +284,7 @@ export class SlowQueue {
   }
 
   // Waits for a gap after a newer question (raised hand on screen); never dropped into the chat just for that.
-  defer(item: QueuedItem, reason: string): void {
+  defer(item: Item, reason: string): void {
     const host = this.#host;
     this.drop(item);
     this.#backlog.push(item);
@@ -295,7 +297,7 @@ export class SlowQueue {
     }
   }
 
-  raiseHand(item: QueuedItem, reason: string): void {
+  raiseHand(item: Item, reason: string): void {
     if (this.#settings.waitForSpeechGap || item.raised) return;
     item.raised = true;
     item.raisedAt = this.#host.clock();
@@ -307,7 +309,7 @@ export class SlowQueue {
     const host = this.#host;
     // Only while no newer question is being handled (user 10-26): a new question takes the screen entirely.
     const latest = host.latestAnswerId();
-    const newer = (i: QueuedItem) => {
+    const newer = (i: Item) => {
       if (i.job.answerId === latest) return false;
       if (host.isSlowRunning(latest)) return true;
       const floor = host.floor();
@@ -328,7 +330,7 @@ export class SlowQueue {
 
   // Someone calls on Nexus ("Nexus，你说", the name alone, or an empty press of the button) while its hand is
   // up: it speaks right away.
-  raisedItem(): QueuedItem | null {
+  raisedItem(): Item | null {
     const host = this.#host;
     const candidates = this.items().filter(
       (i) =>
@@ -354,7 +356,7 @@ export class SlowQueue {
     return true;
   }
 
-  #trySpeechGap(item: QueuedItem, fromBacklog: boolean): void {
+  #trySpeechGap(item: Item, fromBacklog: boolean): void {
     const host = this.#host;
     const settings = this.#settings;
     const { job } = item;
@@ -405,7 +407,7 @@ export class SlowQueue {
 
   // The raised hand is seen (10-26 live test: a corner label went unnoticed): a large badge on the screen that
   // stays until it is spoken or given up, and one line in the meeting chat when the hand goes up.
-  #showHand(item: QueuedItem): void {
+  #showHand(item: Item): void {
     const host = this.#host;
     this.syncHand();
     if (this.#settings.raiseNotice && host.hasChat() && !item.noticed) {
@@ -420,14 +422,14 @@ export class SlowQueue {
 
   // "回到刚才「X」，" (X = the slow brain's topic name, never the raw question) only when someone else has spoken since Nexus's answer; straight after its own words it just
   // goes on (replay: no "我的判断是" either — the slow brain's first sentence is the judgement).
-  #othersSpoke(item: QueuedItem): boolean {
+  #othersSpoke(item: Item): boolean {
     const job = item.job;
     const turn = job.turn as QueuedTurn;
     const answeredAt = turn.timing?.endedAt ?? turn.timing?.interruptedAt ?? job.questionEndedAt;
     return this.#host.floor().floorTakenAt >= answeredAt;
   }
 
-  #returnPrefix(item: QueuedItem): string {
+  #returnPrefix(item: Item): string {
     return this.#othersSpoke(item) && item.topic ? '关于刚才的「' + item.topic + '」，' : '';
   }
 }

@@ -1,9 +1,10 @@
 import { heardText } from './barge-in.ts';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
+import type { Source } from '@nexus/knowledge/types.ts';
 
-type Sources = unknown[];
+type Sources = Source[];
 
-type Segment = { text?: string; replyId?: string; samples?: number };
+type Segment = { text?: string; replyId?: string | null; samples?: number };
 
 export type PlayedTurn = {
   id: string;
@@ -19,7 +20,7 @@ export type PlayedTurn = {
   playedBefore?: number;
   playbackFailed?: boolean;
   segments?: Segment[];
-  sources?: { id?: unknown; title?: unknown }[];
+  sources?: Source[];
   deliverySources?: Sources;
   preparedContext?: unknown;
   timing?: unknown;
@@ -56,7 +57,7 @@ export type PlayedRecordHost = {
   canUseAnswer: (turn: PlayedTurn | ScopedTurn | null | undefined, sources?: Sources) => boolean;
   playedSamples: (turn: PlayedTurn) => number;
   sampleRate: () => number | undefined;
-  replyText: (replyId: string | undefined) => string | undefined;
+  replyText: (replyId: string | null | undefined) => string | undefined;
   audioStats: (turn: PlayedTurn) => AudioStats;
   countAnswer: () => void;
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.ts';
 import { finishSpokenAnswer, markSpeaking, raiseCorrection, useRealtime } from './helpers/fast-slow-internals.mjs';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));

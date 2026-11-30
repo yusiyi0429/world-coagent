@@ -18,6 +18,7 @@ export type SpeakingTurn = {
   finishing?: boolean;
   firstAudioAt?: number;
   parentId?: string;
+  playedBefore?: number;
   segments?: { samples?: number }[];
 };
 

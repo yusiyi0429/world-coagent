@@ -42,6 +42,8 @@ export type Board = {
   caption: string;
   overflow?: Overflow;
   more?: number;
+  panels?: Board[];
+  points?: { label?: string; text: string }[];
   [field: string]: unknown;
 };
 

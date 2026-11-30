@@ -30,7 +30,7 @@ import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.ts';
 import { MeetingDocumentReader } from '@nexus/knowledge/meeting-documents.ts';
 import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.ts';
 import { StreamPlayer } from '@nexus/feishu/stream-player.mjs';
-import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.ts';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.ts';
 import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';

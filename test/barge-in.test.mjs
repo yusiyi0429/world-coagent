@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { AuricleVad, HOP, FRAME_LEN } from '../packages/dialogue/src/auricle-vad.ts';
 import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/dialogue/src/barge-in.ts';
 import { StreamPlayer } from '../packages/feishu/src/stream-player.mjs';
-import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.ts';
 import { openQuestionWindow } from './helpers/fast-slow-internals.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

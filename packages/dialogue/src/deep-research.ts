@@ -1,7 +1,8 @@
 import { meetingInfoOf, preferCaptions, recentTranscriptText } from '@nexus/knowledge/briefing.ts';
 import { deepAsk, deepSummary } from './deep-think.ts';
+import type { Source } from '@nexus/knowledge/types.ts';
 
-type Sources = unknown[];
+type Sources = Source[];
 type TranscriptEntry = Record<string, unknown>;
 type Board = Record<string, unknown>;
 
@@ -14,12 +15,11 @@ export type DeepRecord = {
 export type DeepTurn = {
   id: string;
   body: string;
-  question?: string;
-  speech: string;
   startedAt: number;
-  done?: boolean;
-  preparedContext?: Record<string, unknown>;
+  preparedContext?: Record<string, unknown> | null;
 };
+
+type ScreenTurn = { question?: string; speech: string; done?: boolean };
 
 export type DeepEntry = {
   answerId: string;
@@ -48,12 +48,12 @@ type DeepError = {
 export type DeepChatJob = {
   answerId: string;
   question: string;
-  turn?: DeepTurn;
-  questionEndedAt?: number;
 };
 
-export type DeepSpeech = {
-  job: DeepChatJob;
+export type DeepJob<T extends DeepTurn> = DeepChatJob & { turn: T; questionEndedAt: number };
+
+export type DeepSpeech<T extends DeepTurn> = {
+  job: DeepJob<T>;
   speech: string;
   chat: string;
   topic: string;
@@ -71,43 +71,43 @@ export type DeepThinker = {
   reset(): void;
 };
 
-type SpeechQueue = {
-  putLatestOrBacklog: (speech: DeepSpeech) => void;
-  raiseHand: (speech: DeepSpeech, reason: string) => void;
+type SpeechQueue<T extends DeepTurn> = {
+  putLatestOrBacklog: (speech: DeepSpeech<T>) => void;
+  raiseHand: (speech: DeepSpeech<T>, reason: string) => void;
   trySpeak: () => void;
 };
 
-export type DeepResearchHost = {
+export type DeepResearchHost<T extends DeepTurn> = {
   clock: () => number;
   emit: (type: string, payload: Record<string, unknown>) => void;
   showBoard: (patch: Board) => void;
   setTimeout: (callback: () => void, delayMs: number) => unknown;
   companyAvailable: () => boolean;
-  canUseAnswer: (turn: DeepTurn, sources?: Sources) => boolean;
+  canUseAnswer: (turn: T, sources?: Sources) => boolean;
   revalidateSources: ((sources: Sources, options: { signal?: AbortSignal }) => Promise<boolean>) | null;
   briefing: () => string;
   earlierFor: (entries: TranscriptEntry[]) => string;
   isRunning: () => boolean;
-  isPlaying: (turn: DeepTurn) => boolean;
-  queue: SpeechQueue;
+  isPlaying: (turn: ScreenTurn) => boolean;
+  queue: SpeechQueue<T>;
   toChat: (job: DeepChatJob, text: string, reason: string) => void;
 };
 
 const maxLoggedRuns = 50;
 const deepSpeechMaxChars = 200;
 
-export class DeepResearch {
+export class DeepResearch<T extends DeepTurn> {
   #thinker: DeepThinker | null;
-  #host: DeepResearchHost;
+  #host: DeepResearchHost<T>;
   // Deep thoughts of this meeting (TKOS Chat), for the report after it.
   #log: DeepEntry[] = [];
 
-  constructor(thinker: DeepThinker | null, host: DeepResearchHost) {
+  constructor(thinker: DeepThinker | null, host: DeepResearchHost<T>) {
     this.#thinker = thinker;
     this.#host = host;
   }
 
-  start(turn: DeepTurn, { sources, entries }: { sources: Sources; entries: TranscriptEntry[] }): boolean {
+  start(turn: T, { sources, entries }: { sources: Sources; entries: TranscriptEntry[] }): boolean {
     const thinker = this.#thinker;
     const host = this.#host;
     if (!thinker || !deepAsk.test(turn.body)) return false;
@@ -171,7 +171,7 @@ export class DeepResearch {
   }
 
   // Up to two screens: the first as it starts speaking, the second about halfway through.
-  showScreens(turn: DeepTurn, boards: Board[]): void {
+  showScreens(turn: ScreenTurn, boards: Board[]): void {
     const host = this.#host;
     const show = (board: Board | undefined) =>
       host.showBoard({
@@ -211,7 +211,7 @@ export class DeepResearch {
     this.#log = [];
   }
 
-  #ready(turn: DeepTurn, entry: DeepEntry, result: DeepResult): void {
+  #ready(turn: T, entry: DeepEntry, result: DeepResult): void {
     const host = this.#host;
     const record = result.record;
     entry.finishedMs = host.clock() - entry.startedAt;
@@ -240,7 +240,7 @@ export class DeepResearch {
       return;
     }
     // Raised hand straight away: minutes have passed, the room has moved on.
-    const speech: DeepSpeech = {
+    const speech: DeepSpeech<T> = {
       job,
       speech: result.speech,
       chat: result.chat || '',
@@ -255,7 +255,7 @@ export class DeepResearch {
     host.queue.trySpeak();
   }
 
-  #failed(turn: DeepTurn, entry: DeepEntry, error: DeepError): void {
+  #failed(turn: T, entry: DeepEntry, error: DeepError): void {
     const host = this.#host;
     const record = error.record || {};
     entry.finishedMs = host.clock() - entry.startedAt;

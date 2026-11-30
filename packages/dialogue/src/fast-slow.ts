@@ -51,14 +51,14 @@ export const analysisQuestion =
   /取舍|优先|先投|该不该|要不要|应不应该|怎么看|怎么办|比较|对比|哪个更|哪个先|风险|建议|为什么|原因|判断|策略|方案|利弊|值不值|看法|观点|想法|分析|思考|深度|深入|展开|关注|注意|怎么样更好|怎么做|怎么改|怎么推|如何|结论|底层|本质|核心|问题在哪|卡在哪|下一步|决策|决定|评价|意见/u;
 export const factQuestion =
   /谁负责|谁在跟|谁牵头|负责人是|DRI是|哪天|几号|几月|什么时候|截止|日期|多少|几个|几条|目标是什么|进展到哪|进展怎么样|现在什么状态|状态是|是什么|叫什么|有哪些|列一下|列出|刚才说了什么|定了什么/u;
-export const deepQuestion = (q) => analysisQuestion.test(q) || !factQuestion.test(q);
+export const deepQuestion = (q: string) => analysisQuestion.test(q) || !factQuestion.test(q);
 // Numbers, dates, percentages in a spoken answer ("30 万", "10 月 25 号", "三人").
 const unbackedFigures = /\d|[两三四五六七八九十百千万]+\s*(?:人|项|条|周|天|月|号|日|万|亿|倍|成)/u;
 // Someone saying this many real characters (not to Nexus) after its answer has taken the floor;
 // "嗯" "对" "好的好的" (4 or fewer) never do (handoff design 10/22).
 const floorChars = 5;
 // Cut a supplement to max characters at the last sentence end (else a comma) that fits.
-export function fitSpeech(text, max) {
+export function fitSpeech(text: unknown, max: number) {
   const t = String(text || '');
   if (t.length <= max) return { text: t, rest: '' };
   const head = t.slice(0, max),
@@ -69,28 +69,28 @@ export function fitSpeech(text, max) {
 }
 // The full written version of a thought for the chat.
 // Only a real written version counts; without one (e.g. a clarifying question) nothing is posted (replay C09).
-const fullVersion = (speech, chat) => String(chat || '').trim();
+const fullVersion = (speech: unknown, chat: unknown) => String(chat || '').trim();
 // Leaving the meeting: what was never fully said goes in whole — the spoken text in front when the chat does not
 // already carry it (10-28: leaving mid-summary posted 76 characters and the summary was lost).
-const wholeVersion = (speech, chat) => {
+const wholeVersion = (speech: unknown, chat: unknown) => {
   const c = String(chat || '').trim(),
     sp = String(speech || '').trim();
   return !sp || bigramOverlap(sp, c) >= 0.6 ? c : c ? sp + '\n\n' + c : sp;
 };
-export const listingQuestion = (q) =>
+export const listingQuestion = (q: unknown) =>
   /有哪些|有几个|几个|多少个|多少条|列一下|列出|都有谁|清单|全部的?/.test(String(q || ''));
-export const noteRequest = (q) => /记(?:一下|下来|个|一个|上)|作为(?:一个)?需求|帮我记/.test(String(q || ''));
-export const summaryRequest = (q) =>
+export const noteRequest = (q: unknown) => /记(?:一下|下来|个|一个|上)|作为(?:一个)?需求|帮我记/.test(String(q || ''));
+export const summaryRequest = (q: unknown) =>
   /(?:总结|归纳|梳理|汇总)(?:一下)?(?:这场|今天|整场|会上|刚才|我们|我|所有)|(?:总结|归纳|梳理|汇总).{0,12}(?:今天|这场|整场|本次).{0,6}(?:会|讨论)|(?:所有|全部)(?:提出来的|提过的|说过的)?问题/.test(
     String(q || ''),
   ) ||
   (/会议|会上|这场|本场|整场|前半段|后半段/u.test(String(q || '')) &&
     /(?:总结|归纳|梳理|汇总)(?:一下|下)/u.test(String(q || '')));
 // Share of the shorter text's character pairs found in the other (are two transcripts the same sentence?).
-const bigramOverlap = (a, b) => {
-  const g = (t) => {
+const bigramOverlap = (a: unknown, b: unknown) => {
+  const g = (t: unknown) => {
     const x = String(t).replace(/[\s\p{P}]/gu, '');
-    const out = new Set();
+    const out = new Set<string>();
     for (let i = 0; i < x.length - 1; i++) out.add(x.slice(i, i + 2));
     return out;
   };
@@ -102,7 +102,7 @@ const bigramOverlap = (a, b) => {
   for (const k of small) if (big.has(k)) hit++;
   return hit / small.size;
 };
-export const relay = (text) => '请逐字说出下面这段话，不加开场白、不加结尾、不改写：' + text;
+export const relay = (text: string) => '请逐字说出下面这段话，不加开场白、不加结尾、不改写：' + text;
 
 export function sessionConfig({
   speaker = 'zh_female_vv_jupiter_bigtts',
@@ -127,6 +127,13 @@ export function sessionConfig({
     '词元云集',
     '词元',
   ],
+}: {
+  speaker?: string;
+  model?: string;
+  systemRole?: string;
+  speakingStyle?: string;
+  endSilenceMs?: number;
+  hotwords?: string[];
 } = {}) {
   return {
     asr: {
@@ -164,8 +171,559 @@ import { PlayedRecord } from './played-record.ts';
 import { AudioCapture } from './audio-capture.ts';
 import { Prefetch } from './prefetch.ts';
 import { QuestionIntake, defaultWakeNames, handInvitation, micCheckFragment } from './question-intake.ts';
+import type { Anticipated } from '@nexus/knowledge/briefing.ts';
+import type { StandingBrief } from '@nexus/knowledge/standing-brief.ts';
+import type { Source, TranscriptEntry } from '@nexus/knowledge/types.ts';
+import type { DeepEntry, DeepThinker } from './deep-research.ts';
+import type { AnswerCheck, SelfCheck } from './fact-correction.ts';
+import type { ReadinessDecision } from './fast-readiness.ts';
+import type { MessageWindow } from './model-dialogue.ts';
+import type { ContextEntry, WakeMode } from './question-intake.ts';
+import type { VoiceSegment } from './interruption.ts';
+import type { Board, SlowInput, SlowParsed } from './slow-brain.ts';
+import type { CodedError } from './types.ts';
+
+type Timer = unknown;
+type PreparedContext = Record<string, unknown> | null;
+type Timers = { setTimeout(callback: () => void, delayMs: number): Timer; clearTimeout(timer: Timer): void };
+
+type TurnTiming = {
+  wakeAt?: number | null;
+  asrInfoAt?: number | null;
+  asrEndedAt?: number;
+  releasedAt?: number;
+  retrievalMs?: number;
+  ragSentAt?: number;
+  briefAgeSec?: number | null;
+  firstAudioMs?: number;
+  releaseToFirstAudioMs?: number;
+  endedAt?: number;
+  interruptedAt?: number;
+};
+
+type Readiness = Partial<Omit<ReadinessDecision, 'action'>> & {
+  action: 'pending' | 'answer' | 'think';
+  receipt?: string;
+  trace?: Record<string, unknown>;
+};
+
+type AudioStats = {
+  receivedChunks: number;
+  receivedBytes: number;
+  writtenBytes: number;
+  unexpectedDroppedBytes: number;
+  cancelledBytes: number;
+  maxPacketGapMs: number;
+  lastPacketAt: number | null;
+  writeErrors: number;
+};
+
+type Segment = { text: string; replyId: string | null; samples: number };
+
+type BoardPoint = { text: string; label?: string };
+
+type ScreenBoard = {
+  kind?: string;
+  title?: string;
+  points?: BoardPoint[];
+  panels?: { more?: number }[];
+  overflow?: { count: number; text: string };
+  more?: number;
+  [field: string]: unknown;
+};
+
+type ReplyKey = string | null | undefined;
+
+type MeetingBrief = StandingBrief & { reason?: string; newlyMentioned?: string[] };
+
+type SlowResult = SlowParsed & {
+  fix?: boolean;
+  failed?: boolean;
+  trace?: Record<string, unknown>;
+  metrics?: unknown;
+};
+
+type Closing = { action: string; speech: string; reason?: string };
+
+type TurnState = {
+  id: string;
+  startedAt: number;
+  timing: TurnTiming;
+  done: boolean;
+  question?: string;
+  body?: string;
+  parentId?: string;
+  speech?: string;
+  spoken?: string;
+  segments?: Segment[];
+  playedBefore?: number;
+  contextGeneration?: number;
+  byButton?: boolean;
+  byInterjection?: boolean;
+  questionId?: string | null;
+  preparedContext?: PreparedContext;
+  readiness?: Readiness;
+  readinessController?: AbortController;
+  allowDefault?: boolean;
+  webRequested?: boolean;
+  searchingWeb?: boolean;
+  controlledReceipt?: boolean;
+  controlledNotice?: boolean;
+  controlledPrepared?: boolean;
+  receiptController?: AbortController;
+  receiptPending?: Promise<void>;
+  receiptTimer?: Timer | null;
+  receiptStarted?: boolean;
+  noticeController?: AbortController;
+  noticePending?: Promise<void>;
+  preparedController?: AbortController;
+  preparedPending?: Promise<void>;
+  preparedValid?: () => boolean;
+  preparedChatSent?: boolean;
+  approvedOffset?: number;
+  lateSources?: Promise<Source[] | undefined>;
+  sources?: Source[];
+  deliverySources?: Source[];
+  beforeCall?: string;
+  firstPacketAt?: number;
+  firstAudioAt?: number;
+  droppedReported?: boolean;
+  audioReported?: boolean;
+  audioStats?: AudioStats;
+  playbackFailed?: boolean;
+  callHold?: { promise: Promise<void>; resolve: () => void } | null;
+  cancelled?: boolean;
+  superseded?: boolean;
+  questionContinued?: boolean;
+  voicePaused?: boolean;
+  fastFailed?: boolean;
+  finishing?: boolean;
+  researchFailed?: boolean;
+  visualShown?: boolean;
+  boardPoints?: BoardPoint[];
+  boardSentences?: number;
+  slowBoard?: boolean;
+  slowPoints?: BoardPoint[];
+  correctionPoint?: BoardPoint;
+  correctionShown?: boolean;
+  slowPending?: boolean;
+  slowJob?: RunningJob;
+  slowFull?: SlowResult;
+  slowResult?: { speech?: string; chat?: string; failed?: boolean };
+  unbackedJob?: SlowJob | null;
+  bypassCloser?: boolean;
+  closing?: boolean;
+  closed?: string;
+  closeTimer?: Timer;
+  checkPending?: Promise<void>;
+  checkFix?: string;
+  chatPosted?: boolean;
+};
+
+type QuestionTurn = TurnState & {
+  kind: 'answer' | 'wake';
+  question: string;
+  body: string;
+  deferredResult?: { job: SlowJob; result: SlowResult };
+  item?: undefined;
+  firstAnswer?: undefined;
+  via?: undefined;
+};
+
+type SlowTurn = TurnState & {
+  kind: 'slow';
+  parentId: string;
+  speech: string;
+  spoken: string;
+  firstAnswer: boolean;
+  filler: boolean;
+  via: string;
+  detail: string;
+  item: SpeechItem | null;
+  deferredResult?: undefined;
+};
+
+type Turn = QuestionTurn | SlowTurn;
+
+type AnticipatedItem = Anticipated & { phase?: string; generatedAt?: number };
+
+type RunningJob = SlowJob & { toolCallId: string; controller: AbortController; startedAt: number };
+
+type Held = { speech: string; chat?: string; topic?: string };
+
+type InputContext = Omit<SlowInput, 'question'>;
+
+type SlowJob = {
+  answerId: string;
+  question?: string;
+  turn?: QuestionTurn | null;
+  questionEndedAt: number;
+  toolCallId?: string;
+  controller?: AbortController;
+  startedAt?: number;
+  rethought?: boolean;
+  previous?: Previous | null;
+  interjection?: boolean;
+  toChat?: boolean;
+  cancelled?: boolean;
+  deep?: boolean;
+  inputSources?: Source[];
+  inputContext?: InputContext;
+  held?: Held | null;
+  awaiting?: string | null;
+  settled?: boolean;
+  light?: undefined;
+  recaptioned?: boolean;
+  flushed?: boolean;
+  outcomeSent?: boolean;
+  heldBack?: boolean;
+  voicePaused?: boolean;
+  noChat?: boolean;
+  correction?: boolean;
+};
+
+type LightPrevious = {
+  answerId: string;
+  question?: string;
+  light: true;
+  held?: undefined;
+  turn?: undefined;
+  settled?: boolean;
+  cancelled?: boolean;
+  awaiting?: string | null;
+};
+
+type Previous = SlowJob | LightPrevious;
+
+type Notice = {
+  valid: () => boolean;
+  reason: string;
+  onStart?: () => void;
+  cancel?: () => void;
+  turn?: Turn;
+  spoken?: boolean;
+};
+
+type SpeechItem = {
+  job: SlowJob;
+  speech: string;
+  chat?: string;
+  topic?: string;
+  readyAt: number;
+  board?: Board | null;
+  boards?: Record<string, unknown>[];
+  maxChars?: number;
+  firstAnswer?: boolean;
+  fix?: boolean;
+  correction?: boolean;
+  raised?: boolean;
+  deep?: DeepEntry;
+  notice?: Notice;
+};
+
+type VoiceProof = {
+  turn: Turn;
+  replyId: string;
+  questionId: string | undefined;
+  text: string;
+  chunks: Buffer[];
+  bytes: number;
+  chatEnded: boolean;
+  ttsEnded: boolean;
+  started: boolean;
+  finished: boolean;
+  blocked: boolean;
+  released?: boolean;
+  start?: SentenceStart;
+};
+
+type Interjection = {
+  turn: QuestionTurn;
+  previous: Previous | null;
+  start: number;
+  texts: Map<number | 'latest', string>;
+  lastTextAt: number;
+  processing?: boolean;
+};
+
+type Earlier = {
+  text: string;
+  at: number;
+  coveredChars: number;
+  lineage?: { sourceEntryIds: (string | null)[]; range: Record<string, unknown> };
+};
+
+type ScopedTurn = {
+  cancelled?: boolean;
+  contextGeneration?: number;
+  preparedContext?: unknown;
+  deliverySources?: Source[];
+  sources?: Source[];
+};
+
+type ChatJob = {
+  answerId: string;
+  question?: string;
+  turn?: Turn | null;
+  inputSources?: Source[];
+  cancelled?: boolean;
+};
+
+type ChatPosted = { status?: string; messageId?: unknown; text?: unknown };
+
+type ChatReceipt = string | ChatPosted | PromiseLike<ChatPosted | null | undefined> | null | undefined;
+
+type ReplyEvent = { reply_id?: string; question_id?: string | null; content?: string };
+type SentenceStart = ReplyEvent & { tts_type?: string; text?: string };
+
+type RagItem = { title: string; content: string };
+
+type Realtime = {
+  ready?: boolean;
+  prompt?: unknown;
+  logId?: unknown;
+  sessionConfig?: { dialog?: { system_role?: string } };
+  configFor?: (briefing: string) => unknown;
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+  open(): Promise<unknown>;
+  close(): Promise<unknown>;
+  send(event: number, payload: unknown): unknown;
+  ragText(items: RagItem[]): unknown;
+  textQuery(content: string): unknown;
+  pushAudio(pcm: Buffer): void;
+  removeAllListeners?: () => unknown;
+};
+
+type PreparedRealtime = { prompt?: unknown; systemRole?: string; [key: string]: unknown };
+
+type Player = {
+  write(pcm: Buffer, onStart: () => void): Promise<boolean | undefined>;
+  end(): Promise<number>;
+  abort(): Promise<unknown>;
+  diagnostics?: () => unknown;
+  playedSamples?: () => number;
+  duck?: () => Promise<unknown>;
+  unduck?: () => Promise<unknown>;
+  rate?: number;
+};
+
+type Retrieve = (query: string, options: { signal?: AbortSignal; onWorldLookup?: () => void }) => Promise<Source[]>;
+
+type RenderSpeech = (
+  text: string,
+  options: { signal: AbortSignal; onAudio: (pcm: Buffer) => Promise<void> },
+) => Promise<unknown>;
+
+type SlowBrain = ((input: SlowInput) => Promise<SlowResult>) & { executionCapture?: unknown; model?: string };
+
+type FastReadiness = (input: {
+  question: string;
+  sources: Source[];
+  signal: AbortSignal;
+  budgetMs: number;
+}) => Promise<Readiness | null | undefined> | Readiness | null | undefined;
+
+type Closer = (input: {
+  answerId: string;
+  question: string;
+  answer: string;
+  slowSpeech: string;
+  slowChat: string;
+  checkFix: string;
+  before: string;
+  analysis: boolean;
+  transcript: string;
+  silence: string;
+}) => Promise<Closing | null> | Closing | null;
+
+type VisualGen = (input: {
+  sources: Source[];
+  transcript: string;
+  question: string;
+}) => Promise<{ board?: Board | null; trace?: Record<string, unknown> }>;
+
+type SummarizeEarlier = (input: { text: string; previous: string }) => Promise<string | null | undefined> | string;
+
+export type FastSlowOptions = {
+  deepThink?: DeepThinker | null;
+  redact?: (text: string) => string;
+  createRealtime: (options: { briefing: string } & PreparedRealtime) => Realtime;
+  prepareRealtime?:
+    | ((input: { briefing: string; scope: PreparedContext; signal: AbortSignal }) => Promise<PreparedRealtime>)
+    | null;
+  player: Player;
+  retrieve: Retrieve;
+  transcript: () => TranscriptEntry[];
+  companyAvailable?: () => boolean;
+  meetingDocuments?: () => number;
+  visualGen?: VisualGen | null;
+  slowBrain?: SlowBrain | null;
+  speakFallback?: ((text: string) => Promise<unknown>) | null;
+  renderReceipt?: RenderSpeech | null;
+  renderPreparedSpeech?: RenderSpeech | null;
+  capturePreparedContext?: () => PreparedContext;
+  validatePreparedContext?: (scope: unknown, sources: Source[], inputContext?: InputContext | null) => boolean;
+  revalidateSources?: ((sources: Source[], options: { signal?: AbortSignal }) => Promise<boolean>) | null;
+  messageWindow?: (() => MessageWindow | null | undefined) | null;
+  onEvent?: (type: string, payload: Record<string, unknown>) => void;
+  onBoard?: (patch: Record<string, unknown>) => void;
+  onChat?: ((message: { text: string; question: string | undefined; answerId: string }) => ChatReceipt) | null;
+  vad?: ConstructorParameters<typeof BargeInDetector>[0]['vad'] | null;
+  clock?: () => number;
+  wakeNames?: string[];
+  voiceThreshold?: number;
+  followUpMs?: number;
+  continuationGraceMs?: number;
+  bargeConfirmMs?: number;
+  bargeMinChars?: number;
+  bargeGraceMs?: number;
+  bargeMaxDuckMs?: number;
+  bargeGapMs?: number;
+  bargeDuckChars?: number;
+  sentenceFinishMaxMs?: number;
+  slowSpeakWindowMs?: number;
+  followUpWindowMs?: number;
+  maxSlowRunning?: number;
+  interjectionQuietMs?: number;
+  slowAfterAnswerMs?: number;
+  slowDeepWindowMs?: number;
+  knownNames?: () => string[];
+  raiseNotice?: boolean;
+  waitForSpeechGap?: boolean;
+  waitBeforeReceipt?: boolean;
+  slowExtraSources?: (question: string) => Source[] | null | undefined;
+  speechMaxChars?: number;
+  summarizeEarlier?: SummarizeEarlier | null;
+  earlierAfterMs?: number;
+  earlierEveryMs?: number;
+  slowTranscriptChars?: number;
+  raisedQuietMs?: number;
+  slowGiveUpMs?: number;
+  slowPadAfterMs?: number;
+  raiseExpireMs?: number;
+  pttRejoinMs?: number;
+  correctionExpireMs?: number;
+  checkAnswer?: AnswerCheck | null;
+  selfCheck?: SelfCheck | null;
+  closer?: Closer | null;
+  fastReadiness?: FastReadiness | null;
+  closerTimeoutMs?: number;
+  checkWaitMs?: number;
+  lateSourcesMs?: number;
+  wakeMode?: WakeMode;
+  pttTailMs?: number;
+  pttEndWaitMs?: number;
+  incompleteWaitMs?: number;
+  firstAudioTimeoutMs?: number;
+  retrievalTimeoutMs?: number;
+  slowQuietMs?: number;
+  slowMaxWaitMs?: number;
+  prerollMs?: number;
+  ringMs?: number;
+  timers?: Timers;
+};
 
 export class FastSlowAgent {
+  declare redact: (text: string) => string;
+  declare knownNames: () => string[];
+  declare waitBeforeReceipt: boolean;
+  declare slowExtraSources: (question: string) => Source[] | null | undefined;
+  declare speechMaxChars: number;
+  declare summarizeEarlier: SummarizeEarlier | null;
+  declare earlierAfterMs: number;
+  declare earlierEveryMs: number;
+  declare slowTranscriptChars: number;
+  declare slowPadAfterMs: number;
+  declare closer: Closer | null;
+  declare closerTimeoutMs: number;
+  declare checkWaitMs: number;
+  declare lateSourcesMs: number;
+  declare interjectionQuietMs: number;
+  declare bargeMinChars: number;
+  declare followUpWindowMs: number;
+  declare maxSlowRunning: number;
+  declare onChat: FastSlowOptions['onChat'];
+  declare visualGen: VisualGen | null;
+  declare createRealtime: FastSlowOptions['createRealtime'];
+  declare player: Player;
+  declare retrieve: Retrieve;
+  declare transcript: () => TranscriptEntry[];
+  declare companyAvailable: () => boolean;
+  declare meetingDocuments: () => number;
+  declare slowBrain: SlowBrain | null;
+  declare speakFallback: ((text: string) => Promise<unknown>) | null;
+  declare onEvent: (type: string, payload: Record<string, unknown>) => void;
+  declare onBoard: (patch: Record<string, unknown>) => void;
+  declare clock: () => number;
+  declare firstAudioTimeoutMs: number;
+  declare retrievalTimeoutMs: number;
+  declare slowQuietMs: number;
+  declare slowMaxWaitMs: number;
+  declare timers: Timers;
+  declare capture: AudioCapture;
+  declare prefetch: Prefetch;
+  declare intake: QuestionIntake;
+  declare contextGeneration: number;
+  declare realtimeGeneration: number;
+  declare fastReadiness: FastReadiness | null;
+  declare fastFeedbackMs: number;
+  declare prepareRealtime: FastSlowOptions['prepareRealtime'];
+  declare renderReceipt: RenderSpeech | null;
+  declare renderPreparedSpeech: RenderSpeech | null;
+  declare capturePreparedContext: () => PreparedContext;
+  declare validatePreparedContext: NonNullable<FastSlowOptions['validatePreparedContext']>;
+  declare revalidateSources: FastSlowOptions['revalidateSources'];
+  declare messageWindow: FastSlowOptions['messageWindow'];
+  declare lastReceipt: string | undefined;
+  declare interruption: Interruption;
+  declare _speaking: boolean;
+  declare turn: Turn | null;
+  declare replies: Map<ReplyKey, string>;
+  declare allowedReplies: Set<ReplyKey>;
+  declare sentenceAllowed: boolean;
+  declare audioChain: Promise<unknown>;
+  declare voiceProofs: Map<ReplyKey, VoiceProof>;
+  declare guardAudio: VoiceProof | null;
+  declare rejectedReplies: Set<ReplyKey>;
+  declare providerReplyRejected: boolean;
+  declare slowQueue: SlowQueue<SpeechItem>;
+  declare slowJobs: Map<string | null, RunningJob>;
+  declare pendingClose: Set<Turn>;
+  declare overflow: Map<string, { text: string; question: string | undefined; turn: Turn; sources: Source[] }>;
+  declare latestAnswerId: string | null;
+  declare floorTakenAt: number;
+  declare briefing: string;
+  declare anticipated: AnticipatedItem[];
+  declare rt: Realtime | null;
+  declare running: boolean;
+  declare backoffMs: number;
+  declare metrics: {
+    wakes: number;
+    questions: number;
+    answers: number;
+    slowSpoken: number;
+    slowSkipped: number;
+    failures: number;
+    reconnects: number;
+    ducks: number;
+    bargeIns: number;
+  };
+  declare played: PlayedRecord;
+  declare standingBrief: MeetingBrief | null;
+  declare firstAnswerMs: number[];
+  declare earlier: Earlier | null;
+  declare earlierBusy: boolean;
+  declare earlierCheckAt: number;
+  declare earlierToken: number;
+  declare deepResearch: DeepResearch<QuestionTurn>;
+  declare factCorrection: FactCorrection<QuestionTurn>;
+  declare connecting: Promise<Realtime> | null | undefined;
+  declare realtimePreparation: AbortController | null | undefined;
+  declare firstAudioTimer: Timer;
+  declare muted: boolean | undefined;
+  declare interjection: Interjection | null | undefined;
+  declare interjectionTimer: Timer;
+  declare lastStopStart: number | undefined;
   constructor({
     deepThink = null,
     redact = (text) => text,
@@ -241,7 +799,7 @@ export class FastSlowAgent {
     prerollMs = 500,
     ringMs = 12000,
     timers = { setTimeout, clearTimeout },
-  } = {}) {
+  }: FastSlowOptions) {
     Object.assign(this, {
       redact,
       knownNames,
@@ -368,7 +926,7 @@ export class FastSlowAgent {
     this.guardAudio = null;
     this.rejectedReplies = new Set();
     this.providerReplyRejected = false;
-    this.slowQueue = new SlowQueue(
+    this.slowQueue = new SlowQueue<SpeechItem>(
       {
         waitForSpeechGap,
         raiseNotice,
@@ -448,7 +1006,7 @@ export class FastSlowAgent {
     this.earlierBusy = false;
     this.earlierCheckAt = 0;
     this.earlierToken = 0;
-    this.deepResearch = new DeepResearch(deepThink, {
+    this.deepResearch = new DeepResearch<QuestionTurn>(deepThink, {
       clock: () => this.clock(),
       emit: (type, payload) => this.emit(type, payload),
       showBoard: (patch) => this.onBoard(patch),
@@ -463,7 +1021,7 @@ export class FastSlowAgent {
       queue: this.slowQueue,
       toChat: (job, text, reason) => this.toChat(job, text, reason),
     });
-    this.factCorrection = new FactCorrection(
+    this.factCorrection = new FactCorrection<QuestionTurn>(
       { checkAnswer, selfCheck },
       {
         clock: () => this.clock(),
@@ -497,7 +1055,7 @@ export class FastSlowAgent {
     if (this.connecting) return this.connecting;
     const generation = this.realtimeGeneration;
     this.connecting = (async () => {
-      let rt;
+      let rt: Realtime | undefined;
       const preparation = new AbortController();
       this.realtimePreparation = preparation;
       try {
@@ -528,7 +1086,8 @@ export class FastSlowAgent {
           });
         this.emit('realtime.connected', { logId: rt.logId || null, ...(rt.prompt ? { prompt: rt.prompt } : {}) });
         return rt;
-      } catch (error) {
+      } catch (caught) {
+        const error = caught as CodedError;
         if (generation === this.realtimeGeneration)
           this.emit('realtime.connect_failed', {
             code: error.code || 'REALTIME_CONNECT_FAILED',
@@ -543,20 +1102,20 @@ export class FastSlowAgent {
     })();
     return this.connecting;
   }
-  bind(rt, generation = this.realtimeGeneration) {
-    const on = (event, listener) =>
+  bind(rt: Realtime, generation = this.realtimeGeneration) {
+    const on = <P extends unknown[]>(event: string, listener: (...args: P) => void) =>
       rt.on(event, (...args) => {
-        if (generation === this.realtimeGeneration) listener(...args);
+        if (generation === this.realtimeGeneration) listener(...(args as P));
       });
-    on('asrInfo', (p) => this.intake.onAsrInfo(p));
-    on('asr', (p) => this.intake.onAsr(p));
+    on('asrInfo', (p: Parameters<QuestionIntake['onAsrInfo']>[0]) => this.intake.onAsrInfo(p));
+    on('asr', (p: Parameters<QuestionIntake['onAsr']>[0]) => this.intake.onAsr(p));
     on('asrEnded', () => this.intake.onAsrEnded());
-    on('sentenceStart', (p) => this.onSentenceStart(p));
-    on('audio', (buf) => this.onAudio(buf));
-    on('ttsEnded', (p) => this.onTtsEnded(p));
-    on('chat', (p) => this.onChatResponse(p));
-    on('chatEnded', (p) => this.onChatEnded(p));
-    on('dialogError', (p) => {
+    on('sentenceStart', (p: SentenceStart) => this.onSentenceStart(p));
+    on('audio', (buf: Buffer) => this.onAudio(buf));
+    on('ttsEnded', (p: ReplyEvent) => this.onTtsEnded(p));
+    on('chat', (p: ReplyEvent) => this.onChatResponse(p));
+    on('chatEnded', (p: ReplyEvent) => this.onChatEnded(p));
+    on('dialogError', (p: { status_code?: unknown; message?: unknown }) => {
       this.emit('realtime.dialog_error', {
         code: String(p.status_code || ''),
         message: String(p.message || '').slice(0, 200),
@@ -566,7 +1125,7 @@ export class FastSlowAgent {
     on('closed', () => this.onRealtimeClosed(rt));
     on('error', () => {});
   }
-  onRealtimeClosed(rt) {
+  onRealtimeClosed(rt: Realtime | null) {
     if (this.rt !== rt && this.rt) return;
     this.rt = null;
     this.emit('realtime.closed', {});
@@ -585,12 +1144,12 @@ export class FastSlowAgent {
   }
   // The cheat sheet: given whole to the slow brain, in parts to each fast question. The fast mouth's system
   // setting is the persona alone, so a cheat-sheet refresh no longer rewrites it mid-meeting (doc 10-25).
-  setBriefing(briefing) {
+  setBriefing(briefing: unknown) {
     this.briefing = String(briefing || '');
     this.emit('briefing.updated', { chars: this.briefing.length });
   }
   // The brief text itself reaches the persona through setBriefing; this keeps the entries for each answer's pack.
-  setStandingBrief(brief) {
+  setStandingBrief(brief: MeetingBrief | null | undefined) {
     this.standingBrief = brief || null;
     this.emit(
       'briefing.refreshed',
@@ -606,7 +1165,7 @@ export class FastSlowAgent {
         : { cleared: true },
     );
   }
-  setAnticipated(items) {
+  setAnticipated(items: AnticipatedItem[] | null | undefined) {
     this.anticipated = items || [];
     this.emit('briefing.anticipated', {
       count: this.anticipated.length,
@@ -642,7 +1201,7 @@ export class FastSlowAgent {
   get pttHeld() {
     return this.intake.pttHeld;
   }
-  setWakeMode(mode) {
+  setWakeMode(mode: string) {
     return this.intake.setWakeMode(mode);
   }
   pttDown() {
@@ -703,14 +1262,14 @@ export class FastSlowAgent {
     return active;
   }
   // ---------- meeting audio ----------
-  pushAudio(pcm, at = this.clock()) {
+  pushAudio(pcm: Buffer, at = this.clock()) {
     this.intake.hearAudio(pcm, at);
   }
   // Raw meeting audio in small chunks (lower latency than the 200 ms frames) for barge-in.
-  pushVoice(pcm) {
+  pushVoice(pcm: Buffer) {
     this.interruption.pushVoice(pcm);
   }
-  onContextEntry(entry) {
+  onContextEntry(entry: ContextEntry) {
     if (!this.intake.feeding && this.handleSpokenControl(entry)) return;
     if (this.holdBack(entry)) return;
     this.interruption.noteSpeech(entry);
@@ -726,7 +1285,7 @@ export class FastSlowAgent {
       this.floorTakenAt = Math.max(this.floorTakenAt, Number(entry.startMs) || this.clock());
     this.intake.hearCall(entry);
   }
-  supersede(reason) {
+  supersede(reason: string) {
     this.dropGuardAudio();
     const turn = this.turn;
     if (this.speaking) this.played.recordHeard(turn, reason);
@@ -756,7 +1315,10 @@ export class FastSlowAgent {
       this.player.abort().catch(() => {});
     }
   }
-  async handleQuestion(question, { byButton = false, releasedAt = null } = {}) {
+  async handleQuestion(
+    question: string,
+    { byButton = false, releasedAt = null }: { byButton?: boolean; releasedAt?: number | null } = {},
+  ) {
     const asrEndedAt = this.clock();
     // Company names the recognizer got wrong are put right before anything works from the question.
     const named = correctTerms(this.intake.stripWake(question), this.knownNames());
@@ -781,7 +1343,7 @@ export class FastSlowAgent {
     if (!interrupted && handInvitation(question, { wake: this.intake.wake })) {
       if (this.calledTurnPending()) {
         this.resumeCalledTurn();
-        this.emit('slow.hand_invitation_repeated', { answerId: this.turn.parentId });
+        this.emit('slow.hand_invitation_repeated', { answerId: this.turn!.parentId });
         return;
       }
       if (this.slowQueue.speakRaised({ invitation: question })) return;
@@ -798,7 +1360,7 @@ export class FastSlowAgent {
       /^(?:在吗|你在吗|在不在|听得到吗)?[\s\p{P}]*$/u.test(body) ||
       /^[\s\p{P}]*[a-z]{1,6}[\s\p{P}]*$/iu.test(body);
     if (bare && this.slowQueue.speakRaised({ invitation: question })) return;
-    const turn = {
+    const turn: QuestionTurn = {
       id: randomUUID(),
       contextGeneration: this.contextGeneration,
       byButton,
@@ -856,8 +1418,8 @@ export class FastSlowAgent {
     }
     const companyAvailable = this.companyAvailable();
     const prefetchedLookup = this.prefetch.lookup;
-    let sources = [],
-      retrieval = null;
+    let sources: Source[] = [],
+      retrieval: { startedAt: number; endedAt: number; prefetched: boolean; timedOut: boolean } | null = null;
     if (companyAvailable) {
       const started = this.clock();
       const prefetched = Boolean(
@@ -870,8 +1432,8 @@ export class FastSlowAgent {
           this.onBoard({ phase: 'retrieving', label: '正在查公司本体' });
         }
       };
-      if (prefetched && this.prefetch.lookup.checkingWorld) showWorld();
-      const pending = prefetched ? this.prefetch.lookup.promise : this.retrieve(body, { onWorldLookup: showWorld });
+      if (prefetched && this.prefetch.lookup!.checkingWorld) showWorld();
+      const pending = prefetched ? this.prefetch.lookup!.promise : this.retrieve(body, { onWorldLookup: showWorld });
       // Counting questions ("有哪些 / 几个") wait longer: the Mission list is slow to read and a missed one is a
       // wrong answer (10-28: 0 sources after 1.5 s, two of three Missions reported).
       const limit = this.fastReadiness
@@ -881,7 +1443,7 @@ export class FastSlowAgent {
           : this.retrievalTimeoutMs;
       const found =
         limit > 0
-          ? await Promise.race([pending, new Promise((r) => this.timers.setTimeout(() => r(null), limit))]).catch(
+          ? await Promise.race([pending, new Promise<null>((r) => this.timers.setTimeout(() => r(null), limit))]).catch(
               () => [],
             )
           : null;
@@ -892,7 +1454,7 @@ export class FastSlowAgent {
       if (found === null)
         turn.lateSources = Promise.race([
           Promise.resolve(pending).catch(() => []),
-          new Promise((r) => this.timers.setTimeout(() => r([]), this.lateSourcesMs)),
+          new Promise<Source[]>((r) => this.timers.setTimeout(() => r([]), this.lateSourcesMs)),
         ]);
     }
     if (this.turn !== turn || (turn.done && !earlyReceipt) || turn.cancelled || turn.superseded) return;
@@ -918,7 +1480,7 @@ export class FastSlowAgent {
           : []),
       ];
       const budgetMs = feedbackRemaining();
-      const d = meetingSummary
+      const d: Readiness | null | undefined = meetingSummary
         ? { action: 'think', reason: 'meeting_summary_needs_full_context' }
         : explicitWeb
           ? { action: 'think', reason: 'explicit_web_search', receipt: '我查一下资料。' }
@@ -930,7 +1492,7 @@ export class FastSlowAgent {
                   signal: turn.readinessController.signal,
                   budgetMs,
                 }),
-              ).catch(() => ({ action: 'think', reason: 'readiness_failed' }))
+              ).catch((): Readiness => ({ action: 'think', reason: 'readiness_failed' }))
             : { action: 'think', reason: 'fast_feedback_budget_exhausted' };
       if (!this.running || this.turn !== turn || turn.cancelled || (turn.done && !earlyReceipt)) return;
       turn.readiness = d?.action === 'answer' && d.answer ? d : { ...d, action: 'think' };
@@ -952,7 +1514,7 @@ export class FastSlowAgent {
         });
     }
     // The text injected into the fast mouth goes through the shared sensitive-rules filter (the audio cannot).
-    const directives = [];
+    const directives: RagItem[] = [];
     if (turn.readiness?.action === 'answer')
       directives.push({
         title: '【核对后允许的快速回答】',
@@ -1040,10 +1602,10 @@ export class FastSlowAgent {
     turn.sources = sources;
     if (literal) {
       turn.controlledPrepared = true;
-      turn.speech = this.redact(turn.readiness.answer);
+      turn.speech = this.redact(turn.readiness!.answer!);
       turn.preparedValid = () => this.canUseAnswer(turn);
     } else if (!controlled) {
-      this.rt.ragText(items);
+      this.rt!.ragText(items);
       turn.timing.ragSentAt = this.clock();
     }
     turn.timing.briefAgeSec = briefAgeSec(this.standingBrief, this.clock());
@@ -1067,7 +1629,7 @@ export class FastSlowAgent {
       });
     else this.startSlow(turn, { sources, entries, previous });
     if (literal) {
-      if (turn.preparedValid()) turn.preparedPending = this.playPreparedSpeech(turn);
+      if (turn.preparedValid!()) turn.preparedPending = this.playPreparedSpeech(turn);
       else this.cancelPrepared(turn, 'source_context_changed');
     }
     if (controlled && !earlyReceipt) {
@@ -1076,7 +1638,7 @@ export class FastSlowAgent {
     }
   }
   // The last lines said before Nexus was called (within 40 s, the call itself left out).
-  beforeCall(entries) {
+  beforeCall(entries: TranscriptEntry[]) {
     const calledAt = this.intake.wakeAt || this.clock(),
       lines = [];
     for (const e of [...entries].reverse()) {
@@ -1090,7 +1652,7 @@ export class FastSlowAgent {
     return lines.join(' ').slice(-200);
   }
   // Someone asked to *see* something: generate the board on a fast lane (low reasoning) in parallel.
-  startVisual(turn, { sources, entries }) {
+  startVisual(turn: QuestionTurn, { sources, entries }: { sources: Source[]; entries: TranscriptEntry[] }) {
     if (!this.visualGen || !/图|表|甘特|排期|可视化|画面|画一|画个|画出|列出来|对比一下|放到画面/.test(turn.body))
       return;
     const started = this.clock();
@@ -1113,7 +1675,7 @@ export class FastSlowAgent {
       .catch((error) => {
         if (error?.code === 'MODEL_REFUSAL' || !live()) throw error;
         this.emit('visual.retry', { answerId: turn.id, code: error?.code || 'VISUAL_FAILED' });
-        return this.visualGen(args);
+        return this.visualGen!(args);
       })
       .then((result) => {
         if (!live()) return;
@@ -1133,12 +1695,12 @@ export class FastSlowAgent {
         if (live()) this.emit('visual.failed', { answerId: turn.id, code: error.code || 'VISUAL_FAILED' });
       });
   }
-  similar(a, b) {
+  similar(a: unknown, b: unknown) {
     const x = String(a),
       y = String(b);
     return x === y || (y.startsWith(x) && y.length - x.length <= 6);
   }
-  watchFirstAudio(turn) {
+  watchFirstAudio(turn: Turn) {
     this.timers.clearTimeout(this.firstAudioTimer);
     this.firstAudioTimer = this.timers.setTimeout(() => {
       if (this.turn !== turn || turn.firstAudioAt || turn.done) return;
@@ -1168,7 +1730,7 @@ export class FastSlowAgent {
         turn.readiness = { ...turn.readiness, action: 'think' };
         turn.done = true;
         turn.spoken = '';
-        if (turn.slowFull && !turn.deferredResult) turn.deferredResult = { job: turn.slowJob, result: turn.slowFull };
+        if (turn.slowFull && !turn.deferredResult) turn.deferredResult = { job: turn.slowJob!, result: turn.slowFull };
         this.emit('answer.deferred', {
           answerId: turn.id,
           receipt: '',
@@ -1200,7 +1762,7 @@ export class FastSlowAgent {
   }
 
   // ---------- spoken output ----------
-  scheduleReceipt(turn, delayMs) {
+  scheduleReceipt(turn: QuestionTurn, delayMs: number) {
     const play = () => {
       turn.receiptTimer = null;
       if (!this.running || turn.done || turn.cancelled || turn.superseded) return;
@@ -1216,11 +1778,11 @@ export class FastSlowAgent {
     if (delayMs > 0) turn.receiptTimer = this.timers.setTimeout(play, delayMs);
     else play();
   }
-  async playControlledReceipt(turn) {
+  async playControlledReceipt(turn: QuestionTurn) {
     const controller = new AbortController();
     turn.receiptController = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
-      text = receiptText(turn.body, { previous: this.lastReceipt, suggested: turn.readiness.receipt });
+      text = receiptText(turn.body, { previous: this.lastReceipt, suggested: turn.readiness!.receipt });
     this.lastReceipt = text;
     let started = false;
     const current = () => this.turn === turn && !turn.done && !turn.cancelled && !turn.superseded && !signal.aborted;
@@ -1228,7 +1790,7 @@ export class FastSlowAgent {
       if (!thinkingReceipt(text) || !current()) return;
       await abortable(
         () =>
-          this.renderReceipt(text, {
+          this.renderReceipt!(text!, {
             signal,
             onAudio: async (buf) => {
               if (!current()) throw Object.assign(Error('Receipt cancelled'), { name: 'AbortError' });
@@ -1253,7 +1815,8 @@ export class FastSlowAgent {
       if (!current()) return;
       if (!started || turn.firstAudioAt == null) throw Error('Receipt has no accepted audio');
       this.onTtsEnded({ reply_id: 'receipt:' + turn.id }, true);
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError;
       if (this.turn !== turn || turn.done || turn.cancelled || turn.superseded || controller.signal.aborted) return;
       this.timers.clearTimeout(this.firstAudioTimer);
       turn.done = true;
@@ -1287,12 +1850,12 @@ export class FastSlowAgent {
       this.guardAudio = null;
     }
   }
-  rejectProviderReply(id) {
+  rejectProviderReply(id: ReplyKey) {
     if (!id) return;
     this.rejectedReplies.add(id);
     while (this.rejectedReplies.size > 128) this.rejectedReplies.delete(this.rejectedReplies.values().next().value);
   }
-  voiceProof(p) {
+  voiceProof(p: ReplyEvent): VoiceProof | null {
     const turn = this.turn,
       old = this.voiceProofs.get(p.reply_id),
       questionId = p.question_id || old?.questionId;
@@ -1312,7 +1875,7 @@ export class FastSlowAgent {
     )
       return null;
     if (old) return old;
-    const proof = {
+    const proof: VoiceProof = {
       turn,
       replyId: p.reply_id,
       questionId,
@@ -1329,7 +1892,7 @@ export class FastSlowAgent {
     while (this.voiceProofs.size > 64) this.voiceProofs.delete(this.voiceProofs.keys().next().value);
     return proof;
   }
-  onChatResponse(p) {
+  onChatResponse(p: ReplyEvent) {
     if (this.turn?.controlledReceipt || this.turn?.controlledNotice || this.turn?.controlledPrepared) {
       this.rejectProviderReply(p.reply_id);
       return;
@@ -1358,13 +1921,13 @@ export class FastSlowAgent {
     this.replies.set(p.reply_id, r);
     this.liveBoard(p.reply_id, r);
   }
-  onChatEnded(p) {
+  onChatEnded(p: ReplyEvent) {
     const proof = this.voiceProof(p);
     if (!proof || proof.finished || proof.blocked) return;
     proof.chatEnded = true;
     this.releaseVoiceProof(proof);
   }
-  releaseVoiceProof(proof) {
+  releaseVoiceProof(proof: VoiceProof) {
     if (proof.blocked || proof.finished || !proof.started || !proof.chatEnded) return;
     proof.finished = true;
     const turn = proof.turn,
@@ -1403,7 +1966,7 @@ export class FastSlowAgent {
     for (const chunk of chunks) this.onAudio(chunk);
     if (proof.ttsEnded) this.onTtsEnded({ reply_id: proof.replyId, question_id: proof.questionId }, true);
   }
-  onSentenceStart(p, verified = false) {
+  onSentenceStart(p: SentenceStart, verified = false) {
     const turn = this.turn;
     if (!verified) {
       if (turn?.controlledReceipt || turn?.controlledNotice || turn?.controlledPrepared)
@@ -1447,7 +2010,7 @@ export class FastSlowAgent {
           replyId: p.reply_id || null,
           questionId: p.question_id || null,
         });
-        if (this.guardAudio) this.releaseVoiceProof(proof);
+        if (this.guardAudio) this.releaseVoiceProof(proof!);
         return;
       }
     }
@@ -1455,7 +2018,7 @@ export class FastSlowAgent {
     // Replies to an older (superseded) question carry a different question_id.
     const stale = turn && turn.kind !== 'slow' && turn.questionId && p.question_id && p.question_id !== turn.questionId;
     let safe = true,
-      nextOffset;
+      nextOffset: number | null | undefined;
     if (turn?.readiness?.action === 'pending') safe = false;
     if (turn?.readiness?.action === 'think') safe = !turn.receiptStarted && thinkingReceipt(p.text);
     if (turn?.readiness?.action === 'answer') {
@@ -1463,7 +2026,7 @@ export class FastSlowAgent {
       safe = nextOffset != null;
     }
     const allowed =
-      Boolean(turn) &&
+      !!turn &&
       safe &&
       !turn.done &&
       !turn.finishing &&
@@ -1491,7 +2054,7 @@ export class FastSlowAgent {
     if (p.text) turn.spoken += p.text;
     (turn.segments ??= []).push({ text: p.text || '', replyId: p.reply_id || null, samples: 0 });
   }
-  onAudio(buf, controlled = false) {
+  onAudio(buf: Buffer, controlled = false) {
     if (
       !controlled &&
       (this.turn?.controlledReceipt ||
@@ -1557,11 +2120,11 @@ export class FastSlowAgent {
       .then(() => turn?.callHold?.promise || gate)
       .then(async () => {
         if (turn?.item?.notice && !turn.firstAudioAt && !turn.item.notice.valid()) {
-          turn.item.notice.cancel();
+          turn.item.notice.cancel!();
           if (stats) stats.cancelledBytes += buf.length;
           return;
         }
-        if (turn?.controlledPrepared && !turn.preparedValid()) {
+        if (turn?.controlledPrepared && !turn.preparedValid!()) {
           this.cancelPrepared(turn, 'source_context_changed');
           if (stats) stats.cancelledBytes += buf.length;
           return;
@@ -1589,7 +2152,7 @@ export class FastSlowAgent {
               ...turn.timing,
             });
             if (turn.firstAnswer) {
-              const questionTurn = turn.item.job.turn;
+              const questionTurn = turn.item!.job.turn!;
               const ms = turn.firstAudioAt - questionTurn.startedAt;
               this.firstAnswerMs.push(ms);
               if (this.firstAnswerMs.length > 50) this.firstAnswerMs.shift();
@@ -1613,7 +2176,7 @@ export class FastSlowAgent {
             else {
               stats.writeErrors++;
               stats.unexpectedDroppedBytes += buf.length;
-              this.emit('audio.write_failed', { answerId: turn.id, code: 'PLAYER_CLOSED' });
+              this.emit('audio.write_failed', { answerId: turn!.id, code: 'PLAYER_CLOSED' });
             }
           } else stats.writtenBytes += buf.length;
         }
@@ -1626,10 +2189,10 @@ export class FastSlowAgent {
         }
         stats.writeErrors++;
         stats.unexpectedDroppedBytes += buf.length;
-        this.emit('audio.write_failed', { answerId: turn.id, code: error?.code || 'AUDIO_WRITE_FAILED' });
+        this.emit('audio.write_failed', { answerId: turn!.id, code: error?.code || 'AUDIO_WRITE_FAILED' });
       });
   }
-  audioStats(turn) {
+  audioStats(turn: { id: string; audioStats?: AudioStats }) {
     return (turn.audioStats ??= {
       receivedChunks: 0,
       receivedBytes: 0,
@@ -1641,7 +2204,7 @@ export class FastSlowAgent {
       writeErrors: 0,
     });
   }
-  onTtsEnded(p, verified = false) {
+  onTtsEnded(p: ReplyEvent, verified = false): undefined {
     if (
       !verified &&
       (this.turn?.controlledReceipt ||
@@ -1674,7 +2237,7 @@ export class FastSlowAgent {
     this.audioChain = this.audioChain
       .then(async () => {
         if (!this.running || turn?.cancelled || turn?.superseded || turn?.done || this.turn !== turn) return 0;
-        if (turn?.controlledPrepared && !turn.preparedValid()) {
+        if (turn?.controlledPrepared && !turn.preparedValid!()) {
           this.cancelPrepared(turn, 'source_context_changed');
           return 0;
         }
@@ -1683,7 +2246,7 @@ export class FastSlowAgent {
         if (turn && !turn.audioReported) {
           turn.audioReported = true;
           const s = this.audioStats(turn),
-            ms = (n) => Math.round((n / 2 / (this.player.rate || 24000)) * 1000);
+            ms = (n: number) => Math.round((n / 2 / (this.player.rate || 24000)) * 1000);
           this.emit('audio.playback', {
             answerId: turn.id,
             kind: turn.kind,
@@ -1711,7 +2274,7 @@ export class FastSlowAgent {
         if (!this.running || turn?.cancelled || turn?.superseded || turn?.done) return this.slowQueue.trySpeak();
         if (!turn || this.turn !== turn) return this.slowQueue.trySpeak();
         this.speaking = false;
-        if (turn.controlledPrepared && !turn.preparedValid()) {
+        if (turn.controlledPrepared && !turn.preparedValid!()) {
           this.cancelPrepared(turn, 'source_context_changed');
           return this.slowQueue.trySpeak();
         }
@@ -1781,7 +2344,7 @@ export class FastSlowAgent {
         // After an acknowledgement, replay what was said while Nexus was speaking (people start right away).
         // A question asked with the button gets no listening window afterwards; the next press asks again.
         if (turn.kind === 'wake' && !turn.byButton && this.intake.wakeMode !== 'ptt')
-          this.intake.openWindow(turn.timing.asrEndedAt, 'after_wake');
+          this.intake.openWindow(turn.timing.asrEndedAt!, 'after_wake');
         const completedVoiceQuestion =
           (turn.kind === 'answer' && !turn.byButton) ||
           (turn.kind === 'slow' && turn.firstAnswer && !turn.item?.job.turn?.byButton);
@@ -1791,7 +2354,7 @@ export class FastSlowAgent {
       });
   }
   // The video canvas follows the fast mouth sentence by sentence; the slow brain later replaces it with a richer view.
-  liveBoard(replyId, text) {
+  liveBoard(replyId: ReplyKey, text: string) {
     const turn = this.turn;
     if (!turn || turn.kind !== 'answer' || turn.done || turn.slowBoard) return;
     if (
@@ -1822,7 +2385,7 @@ export class FastSlowAgent {
       more: 0,
     });
   }
-  failTurn(code) {
+  failTurn(code: string) {
     this.dropGuardAudio();
     const turn = this.turn;
     this.metrics.failures++;
@@ -1841,7 +2404,7 @@ export class FastSlowAgent {
       this.player.abort().catch(() => {});
     }
   }
-  handleSpokenControl(entry) {
+  handleSpokenControl(entry: ContextEntry) {
     const text = String(entry?.text || '');
     if (entry?.final === false) return false;
     if (!this.intake.wake.test(text) || !this.intake.addressed(text, { final: true })) return false;
@@ -1859,7 +2422,7 @@ export class FastSlowAgent {
     this.stop('withdrawn', { answerId });
     this.slowQueue.trySpeak();
   }
-  stop(reason, { answerId = null } = {}) {
+  stop(reason: string, { answerId = null }: { answerId?: string | null } = {}) {
     this.slowQueue.waitingGapItem = null;
     this.dropGuardAudio();
     this.dropInterjection(reason);
@@ -1880,7 +2443,7 @@ export class FastSlowAgent {
       this.turn.readinessController?.abort();
       if (this.turn.item?.job.turn) this.turn.item.job.turn.cancelled = true;
     }
-    const shouldCancel = (job) => !answerId || job.answerId === answerId;
+    const shouldCancel = (job: Previous) => !answerId || job.answerId === answerId;
     for (const job of this.slowWork()) if (job.turn && shouldCancel(job)) job.turn.cancelled = true;
     this.muted = true;
     this.cancelSlow(reason, shouldCancel);
@@ -1899,11 +2462,11 @@ export class FastSlowAgent {
   // correcting or adding to the question ("我是说……财务状况"); the rule counts that whether or not Nexus is
   // named. What they say is collected until they finish, then the slow brain judges it against the question
   // (follow_up / not_for_nexus / new). Until then the pending result for the question is held.
-  beginInterjection(seg) {
+  beginInterjection(seg: VoiceSegment) {
     if (!this.slowBrain || this.intake.wakeMode === 'ptt') return;
     this.dropInterjection('replaced');
     const now = this.clock(),
-      turn = {
+      turn: QuestionTurn = {
         id: randomUUID(),
         kind: 'answer',
         body: '',
@@ -1916,7 +2479,7 @@ export class FastSlowAgent {
       };
     const speaking = this.turn;
     // The question being answered, even when its slow result was already given (nothing to hold then).
-    const previous =
+    const previous: Previous | null =
       this.relateToPendingSlow(turn) ||
       (speaking && speaking.kind !== 'wake'
         ? {
@@ -1929,7 +2492,7 @@ export class FastSlowAgent {
     this.emit('interjection.started', { answerId: previous?.answerId || null });
     this.interjectionTimer = this.timers.setTimeout(() => this.checkInterjection(), 300);
   }
-  noteInterjection(entry) {
+  noteInterjection(entry: ContextEntry) {
     const c = this.interjection;
     if (!c || c.processing || !entry?.text || this.intake.wake.test(String(entry.text))) return;
     const startMs = Number(entry.startMs);
@@ -1949,7 +2512,7 @@ export class FastSlowAgent {
     }
     c.processing = true;
     const text = [...c.texts.entries()]
-      .sort((a, b) => (a[0] === 'latest') - (b[0] === 'latest') || a[0] - b[0])
+      .sort((a, b) => Number(a[0] === 'latest') - Number(b[0] === 'latest') || Number(a[0]) - Number(b[0]))
       .map((e) => e[1])
       .join('')
       .trim();
@@ -1963,7 +2526,8 @@ export class FastSlowAgent {
     turn.startedAt = now;
     turn.preparedContext = this.capturePreparedContext();
     // The interjection's own words are not "someone else taking the floor" from its answer.
-    turn.timing.endedAt = Math.max(now, ...[...c.texts.keys()].filter(Number.isFinite)) + 1;
+    turn.timing.endedAt =
+      Math.max(now, ...[...c.texts.keys()].filter((key): key is number => Number.isFinite(key))) + 1;
     this.emit('question.accepted', {
       answerId: turn.id,
       question: text,
@@ -1975,7 +2539,7 @@ export class FastSlowAgent {
       this.companyAvailable()
         ? Promise.race([
             this.retrieve(query, {}),
-            new Promise((r) => this.timers.setTimeout(() => r([]), this.retrievalTimeoutMs)),
+            new Promise<Source[]>((r) => this.timers.setTimeout(() => r([]), this.retrievalTimeoutMs)),
           ]).catch(() => [])
         : [],
     ).then((sources) => {
@@ -1993,7 +2557,7 @@ export class FastSlowAgent {
       });
     });
   }
-  dropInterjection(reason) {
+  dropInterjection(reason: string) {
     const c = this.interjection;
     if (!c) return;
     this.interjection = null;
@@ -2003,8 +2567,8 @@ export class FastSlowAgent {
   }
   // Someone took the floor: fade out and keep what they heard. The slow brain goes on; its result
   // follows the normal rules (spoken at a quiet moment, else to the chat). Only the name reopens the window.
-  yieldFloor(reason) {
-    const turn = this.turn;
+  yieldFloor(reason: string) {
+    const turn = this.turn!;
     this.metrics.bargeIns++;
     this.played.recordHeard(turn, reason);
     turn.done = true;
@@ -2021,10 +2585,10 @@ export class FastSlowAgent {
     this.onBoard({ phase: 'listening', label: '你先说' });
     this.slowQueue.trySpeak();
   }
-  playedSamples(turn) {
+  playedSamples(turn: { id: string; playedBefore?: number }) {
     return (turn.playedBefore || 0) + (this.player.playedSamples?.() ?? 0);
   }
-  canUseAnswer(turn, sources = turn?.deliverySources ?? turn?.sources ?? []) {
+  canUseAnswer(turn: ScopedTurn | null | undefined, sources = turn?.deliverySources ?? turn?.sources ?? []) {
     if (!turn) return true;
     if (turn.cancelled || (turn.contextGeneration != null && turn.contextGeneration !== this.contextGeneration))
       return false;
@@ -2055,7 +2619,7 @@ export class FastSlowAgent {
   }
   // A board holds one page; rows that did not fit (normalizeBoard keeps them in overflow) go to the chat —
   // inside the one message of that question (replay C06/C32), or alone if the question gets no other.
-  postOverflow(turn, board, sources = turn.sources ?? []) {
+  postOverflow(turn: Turn, board: ScreenBoard, sources = turn.sources ?? []) {
     const o = board?.overflow;
     if (!o) return;
     delete board.overflow;
@@ -2076,11 +2640,11 @@ export class FastSlowAgent {
     // Nothing more coming for this question (no slow brain, or it already finished): post it now.
     if (!this.slowBrain || (!this.slowJobs.has(turn.id) && !turn.slowPending)) this.flushOverflow(turn.id);
   }
-  flushOverflow(answerId) {
+  flushOverflow(answerId: string) {
     const o = this.overflow.get(answerId);
     if (o) this.toChat({ answerId, question: o.question, turn: o.turn, inputSources: o.sources }, '', 'board_overflow');
   }
-  remindUnbacked(turn, job) {
+  remindUnbacked(turn: QuestionTurn, job: SlowJob) {
     turn.unbackedJob = null;
     if (unbackedFigures.test(turn.spoken || ''))
       this.toChat(
@@ -2090,7 +2654,7 @@ export class FastSlowAgent {
       );
   }
   // What the slow brain's result becomes: said (after the answer, or with a raised hand), or the written detail.
-  afterSlow(turn, job, result) {
+  afterSlow(turn: QuestionTurn, job: SlowJob, result: SlowResult) {
     if (/^更正(?:一下)?[：:，,]/.test(result.speech || '')) {
       result = { ...result, fix: true };
       turn.closed = 'fix';
@@ -2122,7 +2686,7 @@ export class FastSlowAgent {
   }
   // A receipt is not an answer to be corrected. The researched result uses the
   // existing yield/raised-hand path as the first substantive answer.
-  releaseDeferred(turn) {
+  releaseDeferred(turn: Turn) {
     const pending = turn.deferredResult;
     if (!pending || pending.job.cancelled || !this.running || !this.canUseAnswer(turn, pending.job.inputSources))
       return;
@@ -2157,10 +2721,10 @@ export class FastSlowAgent {
   // "更正一下"). The slow brain thinks without seeing the fast answer; once both are there, one call sees both and
   // picks: none, add (only what the answer left out) or fix (correct it, anything else in the same turn).
   // No decision in closerTimeoutMs: the slow brain's own verdict stands, as before.
-  closeTurn(turn) {
+  closeTurn(turn: QuestionTurn) {
     if (turn.readiness?.action === 'think') return this.releaseDeferred(turn);
     if (!this.closer || turn.closing || !turn.slowFull) return;
-    const job = turn.slowJob,
+    const job = turn.slowJob!,
       r = turn.slowFull;
     if (job.cancelled) return;
     if (!turn.done) {
@@ -2194,7 +2758,7 @@ export class FastSlowAgent {
         silence: silenceNote(entries, { now: this.clock() }),
       }),
     ).catch(() => null);
-    const limit = (ms) => new Promise((res) => this.timers.setTimeout(() => res(null), ms));
+    const limit = (ms: number) => new Promise<null>((res) => this.timers.setTimeout(() => res(null), ms));
     Promise.race([asked, limit(this.closerTimeoutMs)]).then(async (d) => {
       if (d?.action === 'add' && /^更正(?:一下)?[：:，,]/.test(d.speech || '')) d = { ...d, action: 'fix' };
       if (!d && r.supplement && /^更正(?:一下)?[：:，,]/.test(r.speech || ''))
@@ -2244,14 +2808,18 @@ export class FastSlowAgent {
     });
   }
 
-  raiseCorrection(correction) {
+  raiseCorrection(correction: Parameters<FactCorrection<QuestionTurn>['raiseFromParticipant']>[0]) {
     return this.factCorrection.raiseFromParticipant(correction);
   }
   // A spoken notice from the program (room watch: no sound, no transcription), said at the next quiet moment.
-  notice(speech, reason = 'notice', { valid = () => true, onStart } = {}) {
+  notice(
+    speech: string,
+    reason = 'notice',
+    { valid = () => true, onStart }: { valid?: () => boolean; onStart?: () => void } = {},
+  ) {
     if (!speech || !this.running) return false;
     const agent = this,
-      item = {
+      item: SpeechItem & { notice: Notice } = {
         job: {
           answerId: 'notice:' + randomUUID(),
           question: '',
@@ -2304,15 +2872,15 @@ export class FastSlowAgent {
   // brain is cancelled only when its question is withdrawn, continued, corrected
   // with new information (rethought once), or the meeting ends. Every decision is an event with a reason.
   // Everything still to be given: thinking, ready to speak, or held for a newer question's verdict.
-  slowWork() {
+  slowWork(): SlowJob[] {
     const jobs = new Set([...this.slowJobs.values(), ...this.slowQueue.items().map((item) => item.job)]);
     for (const job of this.slowJobs.values()) if (job.previous?.held && !job.previous.settled) jobs.add(job.previous);
     return [...jobs];
   }
-  keepSlow(reason) {
+  keepSlow(reason: string) {
     for (const job of this.slowWork()) this.emit('slow.kept', { answerId: job.answerId, reason });
   }
-  cancelSlow(reason, match = () => true) {
+  cancelSlow(reason: string, match: (job: Previous) => boolean = () => true) {
     for (const job of [...this.slowJobs.values()])
       if (match(job)) {
         job.cancelled = true;
@@ -2342,7 +2910,7 @@ export class FastSlowAgent {
     this.slowQueue.dropCancelled();
   }
   // Result given in writing instead of speech; nothing is posted when there is nothing to say.
-  toChat(job, text, reason) {
+  toChat(job: ChatJob, text: string, reason: string) {
     if (job.cancelled || !this.canUseAnswer(job.turn, job.inputSources)) return;
     // The rows the screen could not hold travel in this question's one message (not with a correction note).
     const o = reason !== 'correction_note' && this.overflow.get(job.answerId);
@@ -2354,7 +2922,7 @@ export class FastSlowAgent {
     if (!text || !this.onChat) return;
     this.queueChat(job, text, reason);
   }
-  queueChat(job, text, reason) {
+  queueChat(job: ChatJob, text: string, reason: string) {
     if (!this.onChat || !this.canUseAnswer(job.turn, job.inputSources)) return;
     try {
       const receipt = this.onChat({ text, question: job.question, answerId: job.answerId });
@@ -2365,7 +2933,7 @@ export class FastSlowAgent {
         reason,
         queueId: typeof receipt === 'string' ? receipt : null,
       });
-      Promise.resolve(receipt)
+      Promise.resolve(typeof receipt === 'string' ? null : receipt)
         .then((result) => {
           if (
             result?.status !== 'posted' ||
@@ -2392,12 +2960,13 @@ export class FastSlowAgent {
           });
         })
         .catch(() => this.emit('chat.failed', { answerId: job.answerId, code: 'CHAT_DELIVERY_FAILED' }));
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError;
       this.emit('chat.failed', { answerId: job.answerId, code: error.code || 'CHAT_FAILED' });
     }
   }
   // A supplement cut off mid-speech (someone took the floor): the full text goes to the chat.
-  supplementToChat(turn, reason) {
+  supplementToChat(turn: SlowTurn, reason: string) {
     if (turn.chatPosted || !turn.speech || turn.filler) return;
     turn.chatPosted = true;
     if (turn.item && !turn.item.correction) this.outcome(turn.item, 'partly_spoken', reason);
@@ -2411,7 +2980,7 @@ export class FastSlowAgent {
   // one. The new slow call decides (it reads the whole meeting and both questions), so the older one keeps
   // running and its result is held until then: merged into the follow-up → dropped; new → posted to the chat.
   // Only the newest pending question within followUpWindowMs can be followed up, and only once.
-  relateToPendingSlow(turn) {
+  relateToPendingSlow(turn: QuestionTurn) {
     const pending = this.slowWork();
     if (!pending.length) return null;
     const latest = pending.reduce((a, b) => (b.questionEndedAt > a.questionEndedAt ? b : a));
@@ -2439,7 +3008,7 @@ export class FastSlowAgent {
     return previous;
   }
   // The newer call has said how it relates to the held question.
-  settlePrevious(previous, relation, reason) {
+  settlePrevious(previous: Previous | null | undefined, relation: string, reason: string) {
     if (!previous || previous.settled || previous.cancelled) return;
     if (previous.light) {
       previous.settled = true;
@@ -2485,7 +3054,7 @@ export class FastSlowAgent {
     }
   }
   // A thought overtaken by a newer question: something to say waits for a gap; detail alone goes to the chat.
-  keepOrPost(job, held, reason) {
+  keepOrPost(job: SlowJob, held: Held, reason: string) {
     if (job.heldBack) {
       this.outcome({ job }, 'dropped', 'held_back');
       this.emit('slow.cancelled', { answerId: job.answerId, reason: 'held_back' });
@@ -2499,14 +3068,14 @@ export class FastSlowAgent {
       this.slowQueue.trySpeak();
     } else this.postHeld(job, held, reason);
   }
-  postHeld(job, held, reason) {
+  postHeld(job: SlowJob, held: Held, reason: string) {
     const text = held.speech ? fullVersion(held.speech, held.chat) : held.chat || '';
     if (held.speech) this.outcome({ job }, 'chat', reason);
     if (text) this.toChat(job, text, reason);
     else this.emit('slow.to_chat', { answerId: job.answerId, reason: 'nothing_to_add', chars: 0 });
   }
   // ---------- the meeting screen: default orb → fast screen → slow screen, each fixed once shown ----------
-  drawScreen(turn, board, label) {
+  drawScreen(turn: Turn, board: ScreenBoard, label: string) {
     if (this.latestAnswerId !== turn.id) return;
     if (board.kind === 'points') turn.slowPoints = board.points;
     this.onBoard({
@@ -2526,14 +3095,14 @@ export class FastSlowAgent {
   }
   // The slow screen is drawn once. A correction said aloud goes into it: first in it if it is still to come,
   // added once if it is already up, or as the slow screen itself when no other is coming (user 10-26).
-  slowScreen(turn, board, label) {
+  slowScreen(turn: Turn, board: ScreenBoard, label: string) {
     if (turn.slowBoard) return;
     turn.slowBoard = true;
     const fix = turn.correctionPoint;
     if (fix && board.kind === 'points') board = { ...board, points: [fix, ...(board.points || [])].slice(0, 3) };
     this.drawScreen(turn, board, label);
   }
-  correctionOnScreen(turn, speech) {
+  correctionOnScreen(turn: QuestionTurn, speech: string) {
     const fix = {
       label: '更正',
       text: String(speech)
@@ -2555,7 +3124,7 @@ export class FastSlowAgent {
   // The question text comes from the realtime voice's own recognizer; Feishu's captions arrive 10-14 s later but
   // get company names right (10-26: "Open up" vs "Tokenhub"). If a caption of that same question names something
   // the question lacked, the slow brain, still thinking, starts over on the corrected question (once).
-  onCaption(entry) {
+  onCaption(entry: ContextEntry & { endMs?: number }) {
     if (entry?.final === false || !entry?.text) return;
     const job = this.slowJobs.get(this.latestAnswerId);
     if (!job || job.cancelled || job.recaptioned || job.interjection) return;
@@ -2589,7 +3158,7 @@ export class FastSlowAgent {
   // ---------- long meetings: the earlier part, condensed for the slow brain ----------
   // After earlierAfterMs of meeting, the record before the slow brain's window is condensed in the background
   // (every earlierEveryMs, when it has grown); an answer uses the last summary and never waits for a new one.
-  earlierFor(entries) {
+  earlierFor(entries: TranscriptEntry[]) {
     this.updateEarlier(entries);
     return this.earlier?.text || '';
   }
@@ -2599,7 +3168,7 @@ export class FastSlowAgent {
     this.earlierCheckAt = 0;
     this.earlierToken++;
   }
-  updateEarlier(entries) {
+  updateEarlier(entries: TranscriptEntry[]) {
     if (!this.summarizeEarlier || this.earlierBusy || !entries?.length) return;
     const times = entries.map((e) => Number(e.payload?.startMs ?? e.startMs)).filter(Number.isFinite);
     if (!times.length || Math.max(...times) - Math.min(...times) < this.earlierAfterMs) return;
@@ -2667,12 +3236,20 @@ export class FastSlowAgent {
         this.earlierBusy = false;
       });
   }
-  thinkingBoard(turn) {
+  thinkingBoard(turn: Turn) {
     return turn.searchingWeb
       ? { phase: 'retrieving', label: '正在联网搜索' }
       : { phase: 'thinking', label: '正在思考' };
   }
-  startSlow(turn, { sources, entries, previous = null, interjection = false }) {
+  startSlow(
+    turn: QuestionTurn,
+    {
+      sources,
+      entries,
+      previous = null,
+      interjection = false,
+    }: { sources: Source[]; entries: TranscriptEntry[]; previous?: Previous | null; interjection?: boolean },
+  ) {
     if (!this.canUseAnswer(turn, sources)) return;
     if (!this.slowBrain) {
       if (turn.readiness?.action === 'think') {
@@ -2689,7 +3266,7 @@ export class FastSlowAgent {
     }
     const controller = new AbortController(),
       started = this.clock();
-    const job = {
+    const job: RunningJob = {
       toolCallId: randomUUID(),
       answerId: turn.id,
       question: turn.body,
@@ -2715,12 +3292,12 @@ export class FastSlowAgent {
     });
     // Always medium (user 10-27): "深入/仔细" no longer raises it; such an ask starts slow thinking instead.
     const effort = 'medium';
-    const onRetry = ({ attempt, code, fallbackModel, trace }) => {
+    const onRetry = ({ attempt, code, fallbackModel, trace }: Record<string, unknown>) => {
       if (job.cancelled) return;
       this.emit('slow.retry', { answerId: turn.id, attempt, code, ...(fallbackModel ? { fallbackModel } : {}), trace });
     };
     // The slow brain reads more than the fast pack holds: the company-wide timeline of recent records too.
-    let extra = [];
+    let extra: Source[] = [];
     try {
       extra = (this.slowExtraSources(turn.body) || []).filter((x) => x && !sources.some((y) => y.id === x.id));
     } catch {}
@@ -2739,12 +3316,12 @@ export class FastSlowAgent {
         messageWindow.messages.every((message) =>
           this.validatePreparedContext(message.inputScope, message.inputSources ?? []),
         ));
-    const validateInput = async ({ signal } = {}) => {
+    const validateInput = async ({ signal }: { signal?: AbortSignal } = {}) => {
       if (!inputIsCurrent()) return false;
       const historicalSources = (messageWindow?.messages ?? []).flatMap((message) => message.inputSources ?? []);
       if (
         this.revalidateSources &&
-        !(await this.revalidateSources([...job.inputSources, ...historicalSources], { signal }))
+        !(await this.revalidateSources([...job.inputSources!, ...historicalSources], { signal }))
       )
         return false;
       return inputIsCurrent();
@@ -2755,7 +3332,7 @@ export class FastSlowAgent {
       toolCallId: job.toolCallId,
       conversationId: messageWindow?.conversationId ?? null,
     };
-    const onExecution = (record) => this.emit('model.execution', { answerId: turn.id, record });
+    const onExecution = (record: unknown) => this.emit('model.execution', { answerId: turn.id, record });
     job.inputContext = {
       messageWindow,
       validateInput,
@@ -2954,14 +3531,14 @@ export class FastSlowAgent {
       });
   }
   // Nexus is leaving: what it never got to say goes to the chat now (one message each).
-  flushUnspoken(reason) {
+  flushUnspoken(reason: string) {
     for (const item of this.slowQueue.items()) {
       this.slowQueue.drop(item);
       this.giveUp(item, reason);
     }
     // A conclusion still waiting for its closing word goes in whole too (replay C35, r53).
     for (const turn of [...this.pendingClose]) {
-      const job = turn.slowJob,
+      const job = turn.slowJob!,
         r = turn.slowFull;
       this.pendingClose.delete(turn);
       if (!r || turn.closed || job.flushed || job.cancelled) continue;
@@ -2973,7 +3550,11 @@ export class FastSlowAgent {
     }
   }
   // Where each slow conclusion ended up (for the spoken rate): spoken / partly_spoken / chat / dropped.
-  outcome(item, outcome, reason) {
+  outcome(
+    item: { job: SlowJob; deep?: DeepEntry; raised?: boolean; readyAt?: number },
+    outcome: string,
+    reason: string,
+  ) {
     const job = item.job;
     if (!job) return;
     if (job.outcomeSent) return;
@@ -2993,11 +3574,11 @@ export class FastSlowAgent {
     return this.turn?.kind === 'slow' && this.turn.via === 'called_on' && !this.turn.done;
   }
   holdCalledBeforeAudio() {
-    if (!this.calledTurnPending() || this.turn.firstAudioAt) return false;
-    const turn = this.turn;
+    if (!this.calledTurnPending() || this.turn!.firstAudioAt) return false;
+    const turn = this.turn!;
     if (!turn.callHold) {
-      let resolve;
-      const promise = new Promise((r) => (resolve = r));
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => (resolve = r));
       turn.callHold = { promise, resolve };
     }
     this.timers.clearTimeout(this.firstAudioTimer);
@@ -3015,7 +3596,7 @@ export class FastSlowAgent {
   }
   // "等一下，我插一句，这个先不展开": the room asked Nexus to hold its thought on the current question. A raised
   // hand or a waiting supplement is withdrawn, neither said nor posted (doc 10-25); a thought still running too.
-  holdBack(entry) {
+  holdBack(entry: ContextEntry) {
     const text = String(entry?.text || '').replace(/[\s\p{P}]+/gu, '');
     if (entry?.final === false || entry.startMs === this.lastStopStart || !holdBackWords.test(text)) return false;
     if (this.intake.feeding && this.intake.pttHeld) return false;
@@ -3036,7 +3617,7 @@ export class FastSlowAgent {
     this.deepResearch.reset();
   }
   // Not said: one chat message with the judgement and the detail together.
-  giveUp(item, reason) {
+  giveUp(item: SpeechItem, reason: string) {
     if (item.notice) {
       item.job.cancelled = true;
       return;
@@ -3051,7 +3632,7 @@ export class FastSlowAgent {
   // Every deep thought (supplement) is also left in the chat once, as its full written version — longer than
   // what was said, and it may repeat it (user 10-25: the meeting chat is quiet and keeps it for people to check).
   // A spoken correction is written down too ("更正一下"), outside that one message.
-  postDetail(turn) {
+  postDetail(turn: SlowTurn) {
     if (turn.chatPosted) return;
     if (turn.item?.correction && turn.item.job.noChat) {
       turn.chatPosted = true;
@@ -3073,12 +3654,20 @@ export class FastSlowAgent {
   // An analysis question: the screen says Nexus is still thinking while the slow brain works. The fast mouth
   // promises nothing (user 10-26 evening: a promise made before the thinking is done only digs a hole); the slow
   // brain decides on its own whether to add, follows on if the moment allows, else raises a hand.
-  awaitDeep(turn) {
+  awaitDeep(turn: Turn) {
     const job = this.slowJobs.get(turn.id);
     if (!job || !job.deep) return;
     this.onBoard({ label: '正在深入分析' });
   }
-  speakQueued(item, { prefix = '', filler = false, queued = true, via = 'after_answer' } = {}) {
+  speakQueued(
+    item: SpeechItem,
+    {
+      prefix = '',
+      filler = false,
+      queued = true,
+      via = 'after_answer',
+    }: { prefix?: string; filler?: boolean; queued?: boolean; via?: string } = {},
+  ) {
     const job = item.job,
       now = this.clock();
     if (queued) this.slowQueue.drop(item);
@@ -3091,7 +3680,7 @@ export class FastSlowAgent {
       this.emit('supplement.trimmed', { answerId: job.answerId, chars: item.speech.length, kept: fit.text.length });
     }
     const text = prefix + fit.text;
-    const turn = {
+    const turn: SlowTurn = {
       id: randomUUID(),
       parentId: job.answerId,
       kind: 'slow',
@@ -3155,7 +3744,7 @@ export class FastSlowAgent {
       if (item.boards?.length) this.deepResearch.showScreens(turn, item.boards);
       // Live probe: a text query carrying the supplement is the only reliable way to speak
       // later in the same voice (ChatTTSText without a fresh query is silent).
-      this.rt.textQuery(relay(text));
+      this.rt!.textQuery(relay(text));
       this.watchFirstAudio(turn);
     } catch {
       turn.done = true;
@@ -3181,7 +3770,7 @@ export class FastSlowAgent {
     }
   }
 
-  cancelPrepared(turn, reason) {
+  cancelPrepared(turn: Turn, reason: string) {
     turn.preparedController?.abort();
     turn.cancelled = true;
     turn.done = true;
@@ -3195,11 +3784,11 @@ export class FastSlowAgent {
     if (turn.item) this.outcome(turn.item, 'dropped', reason);
     this.emit('supplement.literal_cancelled', { answerId: turn.parentId, reason });
   }
-  preparedToChat(turn, reason) {
+  preparedToChat(turn: Turn, reason: string) {
     if (turn.preparedChatSent) return;
     turn.preparedChatSent = true;
     if (turn.kind === 'answer') {
-      this.toChat({ answerId: turn.id, question: turn.body }, turn.speech, reason);
+      this.toChat({ answerId: turn.id, question: turn.body }, turn.speech!, reason);
       return;
     }
     const item = turn.item;
@@ -3207,29 +3796,29 @@ export class FastSlowAgent {
     this.outcome(item, 'chat', reason);
     this.toChat(item.job, wholeVersion(item.speech, item.chat), reason);
   }
-  async playPreparedSpeech(turn) {
+  async playPreparedSpeech(turn: Turn) {
     const controller = new AbortController();
     turn.preparedController = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]);
     let started = false;
     const current = () =>
       this.running && this.turn === turn && !turn.done && !turn.cancelled && !turn.superseded && !signal.aborted;
-    this.emit('supplement.literal_requested', { answerId: turn.parentId, chars: turn.speech.length });
+    this.emit('supplement.literal_requested', { answerId: turn.parentId, chars: turn.speech!.length });
     try {
       await abortable(
         () =>
-          this.renderPreparedSpeech(turn.speech, {
+          this.renderPreparedSpeech!(turn.speech!, {
             signal,
             onAudio: async (buf) => {
               if (!current()) throw Object.assign(Error('Prepared speech cancelled'), { name: 'AbortError' });
-              if (!turn.preparedValid()) {
+              if (!turn.preparedValid!()) {
                 this.cancelPrepared(turn, 'source_context_changed');
                 throw Object.assign(Error('Prepared source changed'), { name: 'AbortError' });
               }
               if (!started && turn.via === 'quiet_gap' && this.clock() - this.capture.lastVoiceAt < this.slowQuietMs) {
                 turn.done = true;
                 this.timers.clearTimeout(this.firstAudioTimer);
-                this.slowQueue.putFirst(turn.item);
+                this.slowQueue.putFirst(turn.item!);
                 controller.abort();
                 this.slowQueue.trySpeak();
                 return;
@@ -3250,7 +3839,8 @@ export class FastSlowAgent {
       if (!current()) return;
       if (!started) throw Error('Prepared speech has no audio');
       this.onTtsEnded({ reply_id: 'prepared:' + turn.id }, true);
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError;
       if (this.turn !== turn || turn.done || turn.cancelled || turn.superseded || !this.running) return;
       turn.done = true;
       this.sentenceAllowed = false;
@@ -3261,13 +3851,13 @@ export class FastSlowAgent {
         answerId: turn.parentId,
         code: typeof error.code === 'string' ? error.code : 'LITERAL_TTS_FAILED',
       });
-      if (turn.preparedValid()) this.preparedToChat(turn, 'literal_tts_failed');
+      if (turn.preparedValid!()) this.preparedToChat(turn, 'literal_tts_failed');
       else this.cancelPrepared(turn, 'source_context_changed');
       this.slowQueue.trySpeak();
     }
   }
 
-  async playControlledNotice(turn) {
+  async playControlledNotice(turn: SlowTurn) {
     const controller = new AbortController();
     turn.noticeController = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
@@ -3277,12 +3867,12 @@ export class FastSlowAgent {
     try {
       await abortable(
         () =>
-          this.renderReceipt(turn.speech, {
+          this.renderReceipt!(turn.speech, {
             signal,
             onAudio: async (buf) => {
               if (!valid()) throw Object.assign(Error('Notice cancelled'), { name: 'AbortError' });
-              if (!turn.firstAudioAt && !turn.item.notice.valid()) {
-                turn.item.notice.cancel();
+              if (!turn.firstAudioAt && !turn.item!.notice!.valid()) {
+                turn.item!.notice!.cancel!();
                 throw Object.assign(Error('Notice recovered'), { name: 'AbortError' });
               }
               if (!started) {
@@ -3308,16 +3898,17 @@ export class FastSlowAgent {
       this.speaking = false;
       this.timers.clearTimeout(this.firstAudioTimer);
       await this.player.abort().catch(() => {});
-      this.emit('notice.outcome', { reason: turn.item.notice.reason, outcome: 'failed' });
+      this.emit('notice.outcome', { reason: turn.item!.notice!.reason, outcome: 'failed' });
       this.slowQueue.trySpeak();
     }
   }
 
   // onEvent 回调异常保留不抛语义，但不得无声吞掉：留一行结构化日志便于排查审计链路。
-  emit(type, payload) {
+  emit(type: string, payload: Record<string, unknown>) {
     try {
       this.onEvent(type, payload);
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError | null | undefined;
       console.error(
         JSON.stringify({
           type: 'on_event_callback_failed',
@@ -3358,7 +3949,7 @@ export class FastSlowAgent {
     const xs = this.firstAnswerMs.filter(Number.isFinite);
     if (!xs.length) return { count: 0, lastMs: null, p50Ms: null, p90Ms: null };
     const sorted = [...xs].sort((a, b) => a - b),
-      at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+      at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
     return { count: xs.length, lastMs: xs.at(-1), p50Ms: at(0.5), p90Ms: at(0.9) };
   }
   async close() {

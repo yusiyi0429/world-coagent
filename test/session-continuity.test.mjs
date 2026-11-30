@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.ts';
 import {
   bufferedAudioFrames,
   finishSpokenAnswer,
