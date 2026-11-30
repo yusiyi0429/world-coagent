@@ -9,11 +9,7 @@ Nexus 会议 Co-Agent：一个以独立账号参加飞书会议的会议 Agent�
 | 路径 | 内容 |
 | --- | --- |
 | `runtime/feishu/` | 现役代码：会中快慢脑（npm workspaces），自带本地离线测试台 |
-| `feishu-client/`、`server/`、`client/` | 早期版本：飞书参会端和最初的 Google Meet 原型，保留作参考 |
-| `after-meeting/` | 会后纪要与事实回流的早期版本 |
-| `decision-service/` | 断句与推理强度分类的实验服务 |
-| `tools/` | 自动入会、按键说话、探测与评测脚本 |
-| `test/` | 早期版本的测试 |
+| `docs/` | 重构方案 |
 
 ## 快速开始
 
@@ -35,17 +31,14 @@ npm test
 npm run check
 ```
 
-根目录的早期版本另有一套测试：在仓库根目录执行 `npm ci` 和 `npm test`。
-
 ## 文档
 
 - [runtime/feishu/README.md](runtime/feishu/README.md)：现役代码的结构、配置和运行方式
 - [runtime/feishu/docs/](runtime/feishu/docs/)：配置、部署、输入调试、提示词实验和持久化方案
-- [INTEGRATION.md](INTEGRATION.md)：早期版本的整体链路，以及回答服务可以接入的位置
-- [after-meeting/README.md](after-meeting/README.md)：会后事实回流
+- [runtime/feishu/after-meeting/README.md](runtime/feishu/after-meeting/README.md)：会后事实回流
 
 真实会议、真实模型和语音都需要你自己的账号与凭证，配置项见 `runtime/feishu/.env.example`。
 
 ## 许可证
 
-本仓库以 [MIT 许可证](LICENSE) 发布。`feishu-client/vendor/` 下打包的第三方代码和模型资源沿用各自的许可证，见该目录里的许可文件。
+本仓库以 [MIT 许可证](LICENSE) 发布。`runtime/feishu/packages/meeting/src/vendor/` 下打包的第三方代码和模型资源沿用各自的许可证，见该目录里的许可文件。

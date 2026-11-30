@@ -1,8 +1,0 @@
-FROM nexus-feishu-client:20261016
-USER root
-COPY server /opt/nexus/runtime/server
-COPY after-meeting /opt/nexus/runtime/after-meeting
-COPY feishu-client /opt/nexus/runtime/feishu-client
-COPY feishu-client/start.sh /opt/nexus/start.sh
-RUN chmod 755 /opt/nexus/start.sh && ln -s /app/node_modules /opt/nexus/runtime/node_modules
-USER node
