@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
 import { MeetingDocumentReader } from '../packages/knowledge/src/meeting-documents.ts';
-import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
+import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.ts';
 import { buildStandingBrief } from '../packages/knowledge/src/standing-brief.mjs';
 
 const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

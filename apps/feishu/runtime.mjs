@@ -26,7 +26,7 @@ import { handleDurableCommand } from '@nexus/session/durable-command.mjs';
 import { readinessResponse } from '@nexus/session/readiness-status.mjs';
 import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
 import { OpenAudience } from '@nexus/feishu/audience.mjs';
-import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.mjs';
+import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.ts';
 import { MeetingDocumentReader } from '@nexus/knowledge/meeting-documents.ts';
 import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
 import { StreamPlayer } from '@nexus/feishu/stream-player.mjs';

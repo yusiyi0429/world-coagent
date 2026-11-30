@@ -1,15 +1,107 @@
 import { createHash } from 'node:crypto';
-import { documentReference } from './meeting-documents.ts';
+import { type DocumentRef, documentReference, type MeetingDocumentReader } from './meeting-documents.ts';
 import { attachmentFormat } from './meeting-attachment-text.ts';
 import { CALENDAR_DISCOVERY_WINDOW_MS, calendarDiscoveryPending } from './calendar-discovery.ts';
+import type { Source } from './types.ts';
+
+type FeishuUser = { id?: string; name?: string; user_name?: string };
+type FeishuParticipant = {
+  id?: string;
+  name?: string;
+  user_name?: string;
+  status?: number;
+  is_host?: boolean;
+  is_cohost?: boolean;
+  is_external?: boolean;
+  first_join_time?: string;
+  final_leave_time?: string;
+};
+export type FeishuMeeting = {
+  id?: string;
+  meeting_no?: string;
+  topic?: string;
+  start_time?: string;
+  status?: number;
+  host_user?: FeishuUser;
+  participants?: FeishuParticipant[];
+};
+export type CalendarMatch = {
+  meetingId: string;
+  summary?: string;
+  description?: string;
+  status?: string;
+  eventId?: string;
+  calendarId?: string;
+  meetingNote?: string;
+  attachments?: { file_token: string; name?: string; file_size?: number }[];
+};
+type ContextPayload = {
+  meeting?: { id?: string; meeting_no?: string };
+  activity_event_type?: string;
+  magic_share_started_items?: { share_id?: string; share_doc?: { url?: string; title?: string } }[];
+  magic_share_ended_items?: { share_id?: string }[];
+  chat_received_items?: { message_type?: number; content?: unknown; sender?: FeishuUser; operator?: FeishuUser }[];
+  document_context_changed_items?: {
+    share_id?: string;
+    section_location?: { parent_titles?: string[]; title?: string };
+  }[];
+  transcript_received_items?: { speaker?: FeishuUser }[];
+};
+export type ContextEvent = { event_id?: string; event_time?: string; payload: string | ContextPayload };
+
+type Participant = {
+  id: string;
+  name: string;
+  status: number | undefined;
+  host: boolean;
+  cohost: boolean;
+  external: boolean | undefined;
+  joinedAt: string | undefined;
+  leftAt: string | undefined;
+};
+type MeetingMetadata = {
+  topic: string;
+  startTime: string | undefined;
+  status: number | undefined;
+  host: { id: string; name: string };
+  participantCount: number;
+  participants: Participant[];
+};
+type Calendar = { summary: string; description: string; status: string; eventId: string };
+type DocumentStatus = 'pending' | 'loading' | 'ready' | 'unsupported' | 'unavailable';
+export type MeetingDocumentSource = Source & { title: string | undefined; text: string; coverageNote: string };
+type MaterialDocument = {
+  ref: DocumentRef;
+  associations: Set<string>;
+  status: DocumentStatus;
+  source: MeetingDocumentSource | null;
+  loadingToken?: symbol | null;
+  checkedAt?: number;
+  verifiedAt?: number;
+  retryAt?: number;
+  error?: string | null;
+};
+type Share = { ref: DocumentRef; active: boolean; section?: string };
+type ChatLine = { text: string; at: string | undefined; actor: string; self?: true };
+type MaterialsReader = Pick<MeetingDocumentReader, 'read' | 'validate'>;
+type MaterialsOptions = {
+  meetingId?: string;
+  meetingNo?: string;
+  reader: MaterialsReader;
+  allowed?: () => boolean;
+  clock?: () => number;
+  onEvent?: (event: { type: string }) => void;
+  maxDocuments?: number;
+  selfId?: string;
+};
 const FIRST_BRIEF_ATTACHMENT_WAIT_MS = 20_000;
 const ATTACHMENT_ACCESS_CACHE_MS = 30_000;
-const readable = (ref) =>
+const readable = (ref: DocumentRef) =>
   ['docx', 'wiki'].includes(ref.kind) ||
   (ref.kind === 'file' && Boolean(ref.calendarId && ref.eventId && attachmentFormat(ref.title)));
-const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const text = (value, max = 200) => String(value ?? '').slice(0, max);
-const words = (value) => {
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const text = (value: unknown, max = 200) => String(value ?? '').slice(0, max);
+const words = (value: unknown) => {
   const s = String(value).toLowerCase();
   return new Set([
     ...(s.match(/[a-z0-9]{2,}/g) || []),
@@ -17,6 +109,28 @@ const words = (value) => {
   ]);
 };
 export class MeetingMaterials {
+  meetingId: string | undefined;
+  meetingNo: string | undefined;
+  reader: MaterialsReader;
+  allowed: () => boolean;
+  clock: () => number;
+  onEvent: (event: { type: string }) => void;
+  maxDocuments: number;
+  selfId: string;
+  epoch: number;
+  documents: Map<string, MaterialDocument>;
+  shares: Map<string | undefined, Share>;
+  chat: ChatLine[];
+  seen: Set<string>;
+  failures: string[];
+  controller: AbortController;
+  running: number;
+  observedAt: number;
+  firstObservedAt: number | null;
+  calendarMatchedAt: number | null;
+  metadata: MeetingMetadata | null;
+  calendar: Calendar | null;
+
   constructor({
     meetingId,
     meetingNo,
@@ -26,8 +140,15 @@ export class MeetingMaterials {
     onEvent = () => {},
     maxDocuments = 6,
     selfId = '',
-  } = {}) {
-    Object.assign(this, { meetingId, meetingNo, reader, allowed, clock, onEvent, maxDocuments, selfId });
+  }: MaterialsOptions) {
+    this.meetingId = meetingId;
+    this.meetingNo = meetingNo;
+    this.reader = reader;
+    this.allowed = allowed;
+    this.clock = clock;
+    this.onEvent = onEvent;
+    this.maxDocuments = maxDocuments;
+    this.selfId = selfId;
     this.epoch = 0;
     this.documents = new Map();
     this.shares = new Map();
@@ -42,7 +163,7 @@ export class MeetingMaterials {
     this.metadata = null;
     this.calendar = null;
   }
-  check(meetingId, meetingNo = this.meetingNo) {
+  check(meetingId: string | undefined, meetingNo = this.meetingNo) {
     if (!this.meetingId || meetingId !== this.meetingId || meetingNo !== this.meetingNo)
       throw Error('Cross-meeting context rejected');
   }
@@ -65,7 +186,19 @@ export class MeetingMaterials {
       }
     }
   }
-  observe({ meetingId, meetingNo, observedAt, meeting, calendar }) {
+  observe({
+    meetingId,
+    meetingNo,
+    observedAt,
+    meeting,
+    calendar,
+  }: {
+    meetingId: string;
+    meetingNo: string;
+    observedAt: number;
+    meeting: FeishuMeeting;
+    calendar?: CalendarMatch | null;
+  }) {
     this.check(meetingId, meetingNo);
     if (
       !Number.isFinite(observedAt) ||
@@ -75,7 +208,9 @@ export class MeetingMaterials {
     )
       throw Error('Invalid meeting context snapshot');
     if (calendar && calendar.meetingId !== meetingId) throw Error('Cross-meeting calendar rejected');
-    const oldNames = new Map((this.metadata?.participants || []).map((p) => [p.id, p.name]));
+    const oldNames = new Map<string | undefined, string>(
+      (this.metadata?.participants || []).map((p) => [p.id, p.name]),
+    );
     this.observedAt = observedAt;
     this.firstObservedAt ??= this.clock();
     const hostName =
@@ -112,7 +247,7 @@ export class MeetingMaterials {
         status: text(calendar.status || 'matched', 80),
         eventId: text(calendar.eventId, 160),
       };
-      let refs = [];
+      let refs: DocumentRef[] = [];
       if (calendar.status === 'matched') {
         this.calendarMatchedAt ??= this.clock();
         if (calendar.meetingNote && /^[A-Za-z0-9_-]{5,128}$/.test(calendar.meetingNote))
@@ -130,10 +265,10 @@ export class MeetingMaterials {
         refs.push(
           ...[...String(calendar.description || '').matchAll(/https:\/\/[^\s<>"'\[\]()]+/g)]
             .map((match) => documentReference(match[0]))
-            .filter(Boolean),
+            .filter((ref) => ref !== null),
         );
       }
-      const unique = new Map();
+      const unique = new Map<string, DocumentRef>();
       for (const ref of refs) {
         const key = ref.kind + ':' + ref.token;
         if (!unique.has(key)) unique.set(key, ref);
@@ -171,10 +306,10 @@ export class MeetingMaterials {
     }
     this.preload();
   }
-  add(ref, association) {
+  add(ref: DocumentRef, association: string) {
     const key = ref.kind + ':' + ref.token;
     if (this.documents.has(key)) {
-      this.documents.get(key).associations.add(association);
+      this.documents.get(key)?.associations.add(association);
       return;
     }
     if (this.documents.size >= this.maxDocuments) {
@@ -188,12 +323,12 @@ export class MeetingMaterials {
       source: null,
     });
   }
-  ingest({ meetingId, events, history = false }) {
+  ingest({ meetingId, events, history = false }: { meetingId: string; events: ContextEvent[]; history?: boolean }) {
     this.check(meetingId);
     if (!Array.isArray(events) || events.length > 100) throw Error('Invalid context events');
     const items = events.map((event) => ({
       event,
-      p: typeof event.payload === 'string' ? JSON.parse(event.payload) : event.payload,
+      p: (typeof event.payload === 'string' ? JSON.parse(event.payload) : event.payload) as ContextPayload,
     }));
     if (items.some(({ p }) => p?.meeting?.id !== meetingId || p.meeting.meeting_no !== this.meetingNo))
       throw Error('Cross-meeting context event');
@@ -201,7 +336,7 @@ export class MeetingMaterials {
       const signature = event.event_id || hash(event);
       if (this.seen.has(signature)) continue;
       this.seen.add(signature);
-      if (this.seen.size > 5000) this.seen.delete(this.seen.values().next().value);
+      if (this.seen.size > 5000) this.seen.delete(this.seen.values().next().value as string);
       if (p.activity_event_type === 'magic_share_started')
         for (const item of p.magic_share_started_items || []) {
           const ref = documentReference(item.share_doc?.url);
@@ -248,28 +383,28 @@ export class MeetingMaterials {
       if (p.activity_event_type === 'transcript_received' && this.metadata)
         for (const item of p.transcript_received_items || []) {
           const person = this.metadata.participants.find((p) => p.id === item.speaker?.id);
-          if (person && item.speaker.user_name) person.name = text(item.speaker.user_name, 100);
+          if (person && item.speaker?.user_name) person.name = text(item.speaker.user_name, 100);
         }
     }
     this.preload();
   }
-  usable() {
+  usable(): this is { metadata: MeetingMetadata } {
     return this.allowed() && this.metadata?.status === 2 && this.clock() - this.observedAt < 90000;
   }
   readyForFirstBriefing() {
     if (!this.usable()) return false;
     if (calendarDiscoveryPending(this.calendar?.status))
-      return this.clock() - this.firstObservedAt >= CALENDAR_DISCOVERY_WINDOW_MS;
+      return this.clock() - (this.firstObservedAt ?? 0) >= CALENDAR_DISCOVERY_WINDOW_MS;
     const pending = [...this.documents.values()].some(
       (doc) => doc.associations.has('calendar') && ['pending', 'loading'].includes(doc.status),
     );
-    return !pending || this.clock() - this.calendarMatchedAt >= FIRST_BRIEF_ATTACHMENT_WAIT_MS;
+    return !pending || this.clock() - (this.calendarMatchedAt ?? 0) >= FIRST_BRIEF_ATTACHMENT_WAIT_MS;
   }
   preload() {
     if (!this.usable()) return;
     for (const doc of this.documents.values()) {
       if (this.running >= 2) break;
-      if (doc.status === 'ready' && !doc.loadingToken && this.clock() - (doc.checkedAt || 0) >= 60000) {
+      if (doc.status === 'ready' && doc.source && !doc.loadingToken && this.clock() - (doc.checkedAt || 0) >= 60000) {
         const epoch = this.epoch,
           signal = this.controller.signal,
           loadingToken = Symbol(),
@@ -308,7 +443,11 @@ export class MeetingMaterials {
           });
         continue;
       }
-      if (doc.status !== 'pending' && !(doc.status === 'unavailable' && this.clock() >= doc.retryAt)) continue;
+      if (
+        doc.status !== 'pending' &&
+        !(doc.status === 'unavailable' && doc.retryAt !== undefined && this.clock() >= doc.retryAt)
+      )
+        continue;
       const epoch = this.epoch,
         signal = this.controller.signal,
         loadingToken = Symbol();
@@ -399,7 +538,7 @@ export class MeetingMaterials {
           },
     );
   }
-  sources(question, { documents = true } = {}) {
+  sources(question: string, { documents = true } = {}): Source[] {
     if (!this.usable()) return [];
     const state = this.state(),
       metadata = {
@@ -426,10 +565,13 @@ export class MeetingMaterials {
         '会议平台上下文快照；聊天是发言记录，不等于正式决定。chat 里 self 为 true 的是你自己发的，不算与会者的讨论，也不算你听到的内容。',
     };
     const query = words(question),
-      score = (doc) => [...words(doc.source.title + ' ' + doc.source.text)].filter((w) => query.has(w)).length;
+      score = (doc: MaterialDocument & { source: MeetingDocumentSource }) =>
+        [...words(doc.source.title + ' ' + doc.source.text)].filter((w) => query.has(w)).length;
     const docs = documents
       ? [...this.documents.values()]
-          .filter((d) => d.source && d.status === 'ready')
+          .filter(
+            (d): d is MaterialDocument & { source: MeetingDocumentSource } => Boolean(d.source) && d.status === 'ready',
+          )
           .sort((a, b) => score(b) - score(a))
           .slice(0, 3)
           .map((d) => ({
@@ -440,15 +582,20 @@ export class MeetingMaterials {
       : [];
     return [source, ...docs];
   }
-  async revalidate(sources, { signal } = {}) {
+  async revalidate(sources: Source[], { signal }: { signal?: AbortSignal } = {}) {
     if (!this.usable()) return false;
     for (const source of sources) {
       if (source.meetingInstanceId !== this.meetingId || source.contextEpoch !== this.epoch) return false;
       if (source.origin === 'feishu_meeting_context') continue; // new chat is next-turn context, not an interruption
       const doc = [...this.documents.values()].find((d) => d.source?.id === source.id);
       if (!doc) return false;
-      if (doc.ref.kind === 'file' && this.clock() - doc.verifiedAt < ATTACHMENT_ACCESS_CACHE_MS) continue;
-      let valid;
+      if (
+        doc.ref.kind === 'file' &&
+        doc.verifiedAt !== undefined &&
+        this.clock() - doc.verifiedAt < ATTACHMENT_ACCESS_CACHE_MS
+      )
+        continue;
+      let valid: boolean;
       try {
         valid = await this.reader.validate(doc.ref, source, { signal });
       } catch (error) {

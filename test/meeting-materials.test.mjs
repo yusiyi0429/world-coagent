@@ -1,7 +1,7 @@
 import { documentBriefs } from '../packages/knowledge/src/standing-brief.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
+import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.ts';
 import { MeetingDocumentReader, documentReference } from '../packages/knowledge/src/meeting-documents.ts';
 import { collectMeetingContext, collectSharedHistory } from '../packages/feishu/src/meeting-context-collector.mjs';
 import { requestsExternalKnowledge, useMeetingDocuments } from '../packages/knowledge/src/source-policy.ts';
