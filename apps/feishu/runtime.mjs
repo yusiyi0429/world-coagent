@@ -3,13 +3,11 @@ import { readCompanyProgress } from '@nexus/config/company-progress.mjs';
 import { worldOrigin } from '@nexus/config/env.mjs';
 import { initialMeeting } from './bootstrap.mjs';
 import { explicitMeetingObjectAnchors } from '@nexus/meeting/object-anchors.mjs';
-import { AnswerEvidenceRegion } from '@nexus/meeting/answer-evidence.mjs';
 // Nexus fast-mouth / slow-brain entry. Replaces main.mjs in the same container
 // (same control port and relay endpoints); main.mjs stays as the rollback path.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { isIP } from 'node:net';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { resolveMeetingReceipt } from './join-intent.mjs';
 import { prepareMeetingRestore } from './restore-session.mjs';
@@ -19,7 +17,6 @@ import { MeetingSession } from '@nexus/session/session.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
 import { PulseMicrophone, receiveMeetingAudio } from '@nexus/meeting/audio.mjs';
-import { MeetingBoard } from '@nexus/meeting/board.mjs';
 import { FastWake } from '@nexus/meeting/fast-wake.mjs';
 import { voiceProfile } from '@nexus/meeting/voice-profile.mjs';
 import { NativeCaptions, contextOnlyLoop } from '@nexus/meeting/native-captions.mjs';
@@ -33,28 +30,11 @@ import { MeetingMaterials } from '@nexus/meeting/meeting-materials.mjs';
 import { MeetingDocumentReader } from '@nexus/meeting/meeting-documents.mjs';
 import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
 import { StreamPlayer } from '@nexus/meeting/stream-player.mjs';
-import { AuricleVad } from '@nexus/meeting/auricle-vad.mjs';
-import { FastSlowAgent, sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
-import {
-  createSlowBrain,
-  createVisualGen,
-  createEarlierSummarizer,
-  slowModelDefault,
-  parseDeepWriter,
-} from '@nexus/meeting/slow-brain.mjs';
-import { createFastReadiness } from '@nexus/meeting/fast-readiness.mjs';
-import { createManagedPrompts } from '@nexus/meeting/managed-prompts.mjs';
-import { createInputControls } from '@nexus/meeting/input-controls.mjs';
-import { chatConfig, createChatClient, createDeepThinker } from '@nexus/meeting/deep-think.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
+import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { meetingCapabilities, capabilityNotes } from '@nexus/meeting/capabilities.mjs';
 import { createRoomWatch } from '@nexus/meeting/room-watch.mjs';
-import {
-  MeetingCorrector,
-  createFactChecker,
-  createAnswerCheck,
-  createSelfCheck,
-  createCloser,
-} from '@nexus/meeting/correction.mjs';
+import { MeetingCorrector } from '@nexus/meeting/correction.mjs';
 import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
 import {
   buildBriefing,
@@ -75,11 +55,8 @@ import {
 } from '@nexus/meeting/standing-brief.mjs';
 import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/meeting/hotwords.mjs';
 import { correctTerms, expandQuery } from '@nexus/meeting/glossary.mjs';
-import { createTracer } from '@nexus/meeting/langsmith-trace.mjs';
-import { createTracer as createLangfuseTracer } from '@nexus/meeting/langfuse-trace.mjs';
 import { validateMeetingInput } from '@nexus/meeting/input-scope.mjs';
 import { sourceReferences } from '@nexus/meeting/model-dialogue.mjs';
-import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
 
 export function realAdapters(env) {
   const player = new StreamPlayer({ rate: 24000 });
@@ -112,54 +89,9 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
   const cameraToken = env.NEXUS_CAMERA_TOKEN;
   if (!/^[a-f0-9]{64}$/.test(cameraToken || '')) throw Error('Invalid camera reader credential');
 
-  let tracer = null,
-    langfuseTracer = null,
-    traceIssue = null,
-    langfuseIssue = null;
-  await Promise.all([
-    createTracer(env, { redact: (text) => guard.redactor('trace')(text) })
-      .then((value) => {
-        tracer = value;
-      })
-      .catch(() => {
-        traceIssue = 'LANGSMITH_INIT_FAILED';
-      }),
-    createLangfuseTracer(env, { redact: (text) => guard.redactor('trace')(text) })
-      .then((value) => {
-        langfuseTracer = value;
-      })
-      .catch(() => {
-        langfuseIssue = 'LANGFUSE_INIT_FAILED';
-      }),
-  ]);
-  const eachTracer = (method, ...args) => {
-    for (const sink of [tracer, langfuseTracer])
-      try {
-        sink?.[method]?.(...args);
-      } catch {}
-  };
-  const traceBridge = {
-    onEvent: (type, payload) => eachTracer('onEvent', type, payload),
-    newThread: (id) => eachTracer('newThread', id),
-    recordCorrection: (d) => eachTracer('recordCorrection', d),
-    recordDeepThink: (p) => eachTracer('recordDeepThink', p),
-    close: async () => {
-      await Promise.allSettled([tracer?.close(), langfuseTracer?.close()]);
-    },
-  };
-  console.log(
-    JSON.stringify({ type: 'tracing', enabled: Boolean(tracer), project: tracer?.project || null, issue: traceIssue }),
-  );
-  const board = new MeetingBoard();
-  const answerEvidence = new AnswerEvidenceRegion({
-    update: (patch) => board.set(patch),
-    overflow: (rows) =>
-      board.postChat(
-        '更多原文依据：\n' +
-          rows.map((r) => r.title + ' ' + (r.version ? 'v' + r.version : r.date) + '：' + r.quote).join('\n'),
-        '',
-      ),
-  });
+  const traceBridge = createTraceBridge();
+  await traceBridge.start(env, { redact: (text) => guard.redactor('trace')(text) });
+  console.log(JSON.stringify(traceBridge.summary()));
   // The Volcano streaming ASR is held to 16 hotwords (its cap is not documented; 16 is what has run): wake names plus the terms most often misheard.
   const speechHotwords = [
     ...wakeHotwords,
@@ -203,44 +135,10 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
     speechInstruction: voiceProfile.instruction,
     asrHotwords: speechHotwords,
   });
-  const modelTransport = (url, options) => {
-    const target = new URL(url),
-      host = target.host;
-    if (target.hostname === 'host.docker.internal' && isIP(env.NEXUS_MODEL_GATEWAY_IP) === 4) {
-      target.hostname = env.NEXUS_MODEL_GATEWAY_IP;
-      return fetch(target, { ...options, headers: { ...options.headers, Host: host } });
-    }
-    return fetch(url, options);
-  };
-  const modelConfig = {
-    key: env.MEETING_MODEL_API_KEY,
-    base: env.MEETING_MODEL_BASE_URL,
-    model: 'wangsu/gpt-6.1-sol',
-    transport: modelTransport,
-  };
-  // Slow brain, in-meeting fact check and the slow-thinking rewrite: all Claude Sonnet 5.5 at medium (user 10-27; no Opus,
-  // no automatic high for "深入/仔细").
-  const slowModel = env.NEXUS_SLOW_MODEL || slowModelDefault;
   // Model-call hardening (docs/模型调用稳定性加固-20261022.md): every text model input goes through the shared
   // sensitive-rules list (NEXUS_SENSITIVE_RULES or the image's shared copy); refusals are handled and counted.
   // Without the list nothing is filtered: one warning, Nexus still runs.
   let session = null;
-  // manager 的 scope 惰性读取当前 session；新 context 自动丢弃上一场临时选择。
-  const managedPrompts = createManagedPrompts({
-    config: env,
-    getScope: () =>
-      session
-        ? {
-            meetingId: session.id,
-            contextId: session.context.id,
-          }
-        : null,
-    redact: (text) => guard.redactor('managed_prompt')(text),
-  });
-  const inputControls = createInputControls({
-    getScope: () => (session ? { meetingId: session.id, contextId: session.context.id } : null),
-    redact: (text) => guard.redactor('input_override')(text),
-  });
   const ruleSet = loadSensitiveRules();
   const guard = new ModelGuard({
     ...ruleSet,
@@ -254,78 +152,6 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
   // What Nexus can perceive (capabilities.mjs): one switch, read by both the fast mouth and the slow brain.
   const capabilities = meetingCapabilities(env),
     capabilityNote = capabilityNotes(capabilities);
-  // A stalled or failing channel retries on a different model (10/22: the Claude channel stalled for minutes).
-  const slowFallback =
-    env.NEXUS_SLOW_FALLBACK_MODEL === undefined ? 'wangsu/gpt-6.1-sol' : env.NEXUS_SLOW_FALLBACK_MODEL;
-  // Analysis questions: no byte from the primary after 15 s → the backup starts alongside (NEXUS_SLOW_HEDGE_MS, 0 = off).
-  const slowHedgeMs = env.NEXUS_SLOW_HEDGE_MS === undefined ? 15000 : Number(env.NEXUS_SLOW_HEDGE_MS) || 0;
-  const slowBrain =
-    adapters.models.slowBrain ??
-    createSlowBrain({
-      ...modelConfig,
-      resolveInput: () => inputControls.state(),
-      resolvePrompt: (args) => managedPrompts.resolve(args),
-      model: slowModel,
-      fallbackModel: slowFallback || null,
-      hedgeMs: slowHedgeMs,
-      notes: capabilityNote,
-      effort: 'medium',
-      redact: guard.redactor('slow_brain'),
-      webSearch: env.BOCHA_API_KEY ? { apiKey: env.BOCHA_API_KEY } : null,
-    });
-  const fastReadiness =
-    adapters.models.fastReadiness ??
-    createFastReadiness({
-      ...modelConfig,
-      model: slowModel,
-      effort: 'medium',
-      threshold: Number(env.NEXUS_FAST_CONFIDENCE) || 0.8,
-      timeoutMs: Math.min(3000, Math.max(250, Number(env.NEXUS_FAST_CHECK_MS) || 2500)),
-      redact: guard.redactor('rag'),
-    });
-  // Slow thinking through TKOS Chat (first version, user 10-26): only when asked outright ("深入查一下"), off unless
-  // NEXUS_DEEP_THINK=on with the Chat credentials; Chat researches, the slow brain rewrites it in Nexus's voice.
-  let deepThink = null,
-    deepIssue = null;
-  try {
-    const chatCfg = chatConfig(env);
-    if (chatCfg) {
-      const deepWriter = createSlowBrain({
-        ...modelConfig,
-        resolveInput: () => inputControls.state(),
-        resolvePrompt: (args) => managedPrompts.resolve(args),
-        mode: 'slow-deep',
-        parse: parseDeepWriter,
-        model: slowModel,
-        fallbackModel: slowFallback || null,
-        hedgeMs: 0,
-        notes: capabilityNote,
-        effort: 'medium',
-        redact: guard.redactor('slow_brain'),
-      });
-      deepThink = createDeepThinker({
-        chat: createChatClient(chatCfg),
-        rewrite: deepWriter,
-        limitMs: chatCfg.limitMs,
-        redact: guard.redactor('deep_chat'),
-      });
-    }
-  } catch (error) {
-    deepIssue = String(error.message).slice(0, 200);
-  }
-  console.log(JSON.stringify({ type: 'deep_think', enabled: Boolean(deepThink), issue: deepIssue }));
-  const anticipator = createAnticipator({
-    ...modelConfig,
-    effort: 'medium',
-    redact: guard.redactor('anticipate'),
-    onDiagnostic: (d) => session?.append('fastslow.briefing.anticipate_diagnostic', d),
-  });
-  // Speed first: a fast non-reasoning model draws the board (bar ~1.3 s, Gantt ~7 s measured).
-  const visualGen = createVisualGen({
-    ...modelConfig,
-    model: 'aliyun/qwen3.8-flash',
-    redact: guard.redactor('visual'),
-  });
   const world = adapters.world;
   const companyProgress = world.ready ? null : readCompanyProgress();
   const companyBackground = () => (companyProgress ? [companyProgress] : [...(standing?.companyContext ?? [])]);
@@ -496,10 +322,6 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
   let fullHotwords = true;
   const realtimeHotwords = () =>
     fullHotwords ? meetingHotwords({ brief: standing, limit: 100, wake: false }) : legacyRealtimeHotwords;
-  const prepareRealtime = async ({ signal }) => {
-    const resolved = await managedPrompts.resolve({ role: 'fast', baseSystem: systemRole(), signal, maxChars: 3600 });
-    return { systemRole: resolved.instructions, prompt: resolved.prompt };
-  };
   const createRealtime = ({ systemRole: compiledSystem = systemRole() }) => {
     const rt = adapters.realtime({
       appId: env.VOLC_REALTIME_APP_ID,
@@ -680,19 +502,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       if (companyAllowed()) worldProbe();
     }, 600000).unref?.();
   }
-  // Barge-in: voice activity on the meeting mix ducks and then stops Nexus. NEXUS_BARGE_IN=0 turns it off.
-  let vad = null,
-    vadIssue = null;
-  if (env.NEXUS_BARGE_IN !== '0') {
-    try {
-      vad = new AuricleVad();
-    } catch (error) {
-      vadIssue = String(error.message).slice(0, 200);
-    }
-  }
-  // In-meeting fact correction → meeting chat only (user's choice 2026-10-22). NEXUS_CORRECTION="0" turns it off.
-  // Evidence: the standing brief's objects plus ontology retrieval and this meeting's materials; nothing is
-  // checked or posted while outside people are present (company access off).
+  const { vad, issue: vadIssue } = loadVad(env);
   const briefEvidence = () =>
     (standing?.entries || [])
       .filter((e) => e.objectId)
@@ -705,94 +515,10 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
           .map(([k, v]) => k + '：' + v)
           .join('\n'),
       }));
-  const factChecker = env.NEXUS_CORRECTION === '0' ? null : createFactChecker({ ...modelConfig, model: slowModel });
   const correctionNames = () =>
     (standing?.all || [])
       .flatMap((e) => [e.title, e.unit, ...String(e.owner || '').split('、')])
       .filter((n) => n && String(n).length >= 2);
-  corrector = factChecker
-    ? new MeetingCorrector({
-        check: factChecker,
-        allowed: companyAllowed,
-        redact: guard.redactor('correction'),
-        names: correctionNames,
-        evidence: async (text) => {
-          const found = await retrieve(text).catch(() => []);
-          return [
-            ...briefEvidence(),
-            ...found.map((s) => ({
-              id: s.id,
-              title: s.title,
-              updated: s.updatedAt || s.updated_at || s.at || '',
-              text: s.text,
-            })),
-          ].slice(0, 14);
-        },
-        postChat: (text) => board.postChat(text, ''),
-        raiseHand: (speech) => agent?.raiseCorrection({ speech }),
-        onDecision: (d) => {
-          if (d.reason === 'model_refusal') guard.refusal('correction', { handled: 'sentence_skipped' });
-          session.append('fastslow.correction.' + d.decision, {
-            reason: d.reason,
-            speaker: d.speaker,
-            utterance: String(d.utterance).slice(0, 200),
-            cues: d.cues,
-            type: d.verdict?.type,
-            confidence: d.verdict?.confidence,
-            correct: d.verdict?.correct,
-            sourceId: d.verdict?.source?.id,
-            message: d.message,
-            turnsLater: d.turnsLater,
-          });
-          traceBridge.recordCorrection(d);
-        },
-      })
-    : null;
-  // The exception: Nexus's own fast answer stating a fact wrongly is corrected aloud ("更正一下：…"), checked against
-  // what that answer was given plus the standing brief. NEXUS_ANSWER_CORRECTION="0" turns it off.
-  const answerCheck =
-    factChecker && env.NEXUS_ANSWER_CORRECTION !== '0'
-      ? createAnswerCheck({
-          check: factChecker,
-          allowed: companyAllowed,
-          redact: guard.redactor('correction'),
-          names: correctionNames,
-          evidence: async () => briefEvidence(),
-          onDecision: (d) => {
-            if (d.reason === 'model_refusal') guard.refusal('correction', { handled: 'answer_check_skipped' });
-            session.append('fastslow.answer_check.' + d.decision, {
-              answerId: d.answerId,
-              reason: d.reason,
-              utterance: String(d.utterance).slice(0, 200),
-              type: d.verdict?.type,
-              confidence: d.verdict?.confidence,
-              correct: d.verdict?.correct,
-              sourceId: d.verdict?.source?.id,
-              message: d.message,
-            });
-            traceBridge.recordCorrection(d);
-          },
-        })
-      : null;
-  // Nexus's own answer checked against the meeting record and the slow brain's conclusion; errors are corrected aloud.
-  const selfCheck =
-    env.NEXUS_SELF_CHECK === '0'
-      ? null
-      : createSelfCheck({
-          ...modelConfig,
-          model: slowModel,
-          onDecision: (d) => session.append('fastslow.self_check', d),
-        });
-  // The one closing word after each answer (user 10-28): none / add / fix, seeing the fast answer and the slow brain.
-  // NEXUS_CLOSER="0" turns it off (the slow brain's own verdict and the separate self check, as in r51/r52).
-  const closer =
-    env.NEXUS_CLOSER === '0'
-      ? null
-      : createCloser({ ...modelConfig, model: slowModel, onDecision: (d) => session.append('fastslow.closer', d) });
-  // Wake mode: 'voice' (call the name, default) or 'ptt' (only the keyboard-mic button sends a question).
-  // The push-to-talk helper switches to 'ptt' when it connects and back to 'voice' when it quits.
-  // Long meetings: after 40 minutes the part before the slow brain's 12 000-character window is condensed (background).
-  const summarizeEarlier = createEarlierSummarizer({ ...modelConfig, redact: guard.redactor('summary') });
   // No gap for this long after raising a hand → the chat (user 10-25: 90 s; 90 or 120 both fine; NEXUS_RAISE_EXPIRE_MS).
   const raiseExpireMs = Number(env.NEXUS_RAISE_EXPIRE_MS) || 90000;
   // Names Nexus knows (hotwords and cheat-sheet titles): to put misheard company names right.
@@ -824,97 +550,92 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       })),
     }));
   };
-  const agent = new FastSlowAgent({
-    waitForSpeechGap: true,
-    waitBeforeReceipt: true,
-    deepThink,
-    redact: guard.redactor('rag'),
-    summarizeEarlier,
-    slowExtraSources: slowSources,
-    knownNames,
-    raiseExpireMs,
-    createRealtime,
-    prepareRealtime,
-    player,
-    retrieve,
-    slowBrain,
-    visualGen,
-    vad,
-    checkAnswer: answerCheck,
-    selfCheck: selfCheck ? (args) => (companyAllowed() ? selfCheck(args) : null) : null,
-    closer: closer ? (args) => (companyAllowed() ? closer(args) : null) : null,
-    wakeMode: env.NEXUS_WAKE_MODE === 'ptt' ? 'ptt' : 'voice',
-    fastReadiness,
-    renderReceipt: adapters.synthesize,
-    renderPreparedSpeech: adapters.synthesize,
-    capturePreparedContext: () => ({
-      meetingId: meeting.id,
-      contextId: session.context.id,
-      instanceId: audience.meetingId,
-      audienceVersion: audience.version,
-    }),
-    validatePreparedContext: (scope, sources) =>
-      validateMeetingInput({
-        scope,
-        sources,
-        current: {
-          meetingId: meeting.id,
-          contextId: session.context.id,
-          instanceId: audience.meetingId,
-          audienceVersion: audience.version,
-        },
-        companyAllowed: companyAllowed(),
-        worldAvailable: !worldIssue,
-        readFailures: standing?.readFailures,
-        objectVersion: (id) => standing?.objects?.get(id)?.version,
-        progressCurrent: (source) =>
-          (source.hash ?? sourceReferences([source])[0]?.hash) === sourceReferences([companyProgress])[0]?.hash,
-        documentCurrent: (source) => {
-          if (source.origin === 'feishu_meeting_context') return materials.usable();
-          return [...materials.documents.values()].some(
-            (doc) =>
-              doc.status === 'ready' &&
-              doc.source?.documentId === source.documentId &&
-              doc.source.documentVersion === source.documentVersion &&
-              doc.source.contentDigest === source.contentDigest,
-          );
-        },
-      }),
-    revalidateSources: async (sources, { signal } = {}) => {
-      const restricted = sources.filter(
-        (source) => fromWorld(source) || String(source.origin).startsWith('feishu_meeting_'),
-      );
-      if (restricted.length && !companyAllowed()) return false;
-      const ontology = sources.filter((source) => fromWorld(source) && source.objectId && source.objectVersion != null);
-      const documents = sources.filter((source) => String(source.origin).startsWith('feishu_meeting_'));
-      if (ontology.length && !(await world.revalidate(ontology, { signal }))) return false;
-      if (documents.length && !(await materials.revalidate(documents, { signal }))) return false;
-      return true;
+  const assembled = assembleMeeting({
+    config: env,
+    session: () => session,
+    guard,
+    tracer: traceBridge,
+    models: (shared) => {
+      const suite = createMeetingModels(env, {
+        ...shared,
+        guard,
+        tracer: traceBridge,
+        session: () => session,
+        allowed: companyAllowed,
+        notes: capabilityNote,
+        names: correctionNames,
+        evidence: async () => briefEvidence(),
+      });
+      return { ...suite, agent: { ...suite.agent, ...adapters.models } };
     },
-    transcript: () => session.latestTranscript(),
-    messageWindow: () => session.messageWindow(),
-    companyAvailable: companyAllowed,
-    meetingDocuments: () => materials.state().ready,
-    speakFallback: (text) => microphone.play({ text }),
-    onBoard: (patch) => board.set(patch),
-    onChat: ({ text, question }) => board.postChat(text, question),
+    fastPrompt: { system: systemRole, enabled: () => true },
+    agent: {
+      waitForSpeechGap: true,
+      waitBeforeReceipt: true,
+      slowExtraSources: slowSources,
+      knownNames,
+      raiseExpireMs,
+      vad,
+      // Wake mode: 'voice' (call the name, default) or 'ptt' (only the keyboard-mic button sends a question).
+      // The push-to-talk helper switches to 'ptt' when it connects and back to 'voice' when it quits.
+      wakeMode: env.NEXUS_WAKE_MODE === 'ptt' ? 'ptt' : 'voice',
+      meetingDocuments: () => materials.state().ready,
+      speakFallback: (text) => microphone.play({ text }),
+    },
+    adapters: {
+      player,
+      synthesize: adapters.synthesize,
+      createRealtime,
+      retrieve,
+      companyAvailable: companyAllowed,
+      capturePreparedContext: () => ({
+        meetingId: meeting.id,
+        contextId: session.context.id,
+        instanceId: audience.meetingId,
+        audienceVersion: audience.version,
+      }),
+      validatePreparedContext: (scope, sources) =>
+        validateMeetingInput({
+          scope,
+          sources,
+          current: {
+            meetingId: meeting.id,
+            contextId: session.context.id,
+            instanceId: audience.meetingId,
+            audienceVersion: audience.version,
+          },
+          companyAllowed: companyAllowed(),
+          worldAvailable: !worldIssue,
+          readFailures: standing?.readFailures,
+          objectVersion: (id) => standing?.objects?.get(id)?.version,
+          progressCurrent: (source) =>
+            (source.hash ?? sourceReferences([source])[0]?.hash) === sourceReferences([companyProgress])[0]?.hash,
+          documentCurrent: (source) => {
+            if (source.origin === 'feishu_meeting_context') return materials.usable();
+            return [...materials.documents.values()].some(
+              (doc) =>
+                doc.status === 'ready' &&
+                doc.source?.documentId === source.documentId &&
+                doc.source.documentVersion === source.documentVersion &&
+                doc.source.contentDigest === source.contentDigest,
+            );
+          },
+        }),
+      revalidateSources: async (sources, { signal } = {}) => {
+        const restricted = sources.filter(
+          (source) => fromWorld(source) || String(source.origin).startsWith('feishu_meeting_'),
+        );
+        if (restricted.length && !companyAllowed()) return false;
+        const ontology = sources.filter(
+          (source) => fromWorld(source) && source.objectId && source.objectVersion != null,
+        );
+        const documents = sources.filter((source) => String(source.origin).startsWith('feishu_meeting_'));
+        if (ontology.length && !(await world.revalidate(ontology, { signal }))) return false;
+        if (documents.length && !(await materials.revalidate(documents, { signal }))) return false;
+        return true;
+      },
+    },
     onEvent: (type, payload) => {
-      if (type === 'model.execution') {
-        try {
-          saveExecution(session, payload.record);
-        } catch (error) {
-          console.error(
-            JSON.stringify({ type: 'execution.archive_failed', code: error.code || 'EXECUTION_ARCHIVE_FAILED' }),
-          );
-        }
-        if (agent.canUseAnswer({ preparedContext: payload.record.context }, payload.record.sources))
-          traceBridge.onEvent(type, payload);
-        return;
-      }
-      traceBridge.onEvent(type, payload);
-      if (type.startsWith('slow.')) session.recordReasoningTool(type, payload);
-      if (type === 'question.accepted') answerEvidence.begin(payload.answerId);
-      if (type === 'answer.evidence') answerEvidence.add(payload);
       if (type === 'answer.readiness') {
         const { trace, ...summary } = payload;
         session.append('fastslow.' + type, summary);
@@ -969,6 +690,54 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       if (type === 'realtime.connected' && issue === '实时语音通道连接失败') issue = null;
     },
   });
+  const { agent, board, managedPrompts, inputControls, models } = assembled;
+  // In-meeting fact correction → meeting chat only (user's choice 2026-10-22). NEXUS_CORRECTION="0" turns it off.
+  // Evidence: the standing brief's objects plus ontology retrieval and this meeting's materials; nothing is
+  // checked or posted while outside people are present (company access off).
+  corrector = models.factChecker
+    ? new MeetingCorrector({
+        check: models.factChecker,
+        allowed: companyAllowed,
+        redact: guard.redactor('correction'),
+        names: correctionNames,
+        evidence: async (text) => {
+          const found = await retrieve(text).catch(() => []);
+          return [
+            ...briefEvidence(),
+            ...found.map((s) => ({
+              id: s.id,
+              title: s.title,
+              updated: s.updatedAt || s.updated_at || s.at || '',
+              text: s.text,
+            })),
+          ].slice(0, 14);
+        },
+        postChat: (text) => board.postChat(text, ''),
+        raiseHand: (speech) => agent?.raiseCorrection({ speech }),
+        onDecision: (d) => {
+          if (d.reason === 'model_refusal') guard.refusal('correction', { handled: 'sentence_skipped' });
+          session.append('fastslow.correction.' + d.decision, {
+            reason: d.reason,
+            speaker: d.speaker,
+            utterance: String(d.utterance).slice(0, 200),
+            cues: d.cues,
+            type: d.verdict?.type,
+            confidence: d.verdict?.confidence,
+            correct: d.verdict?.correct,
+            sourceId: d.verdict?.source?.id,
+            message: d.message,
+            turnsLater: d.turnsLater,
+          });
+          traceBridge.recordCorrection(d);
+        },
+      })
+    : null;
+  const anticipator = createAnticipator({
+    ...models.base,
+    effort: 'medium',
+    redact: guard.redactor('anticipate'),
+    onDiagnostic: (d) => session?.append('fastslow.briefing.anticipate_diagnostic', d),
+  });
 
   // Meeting preparation: briefing for the realtime persona and anticipated answers from the slow brain.
   // The persona carries the meeting header plus the standing brief (company ontology digest, ~2000 chars),
@@ -976,7 +745,6 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
   // discussion, and early (at most every 30 s) when someone names a battlefield/goal/Mission it lacks.
   let objectAnchorSignature = '';
   let briefingSignature = '',
-    anticipatedSignature = '',
     preparing = false;
   const briefRefreshMs = Math.max(30000, Number(env.NEXUS_BRIEF_REFRESH_MS) || 60000);
   // The long hotword list for the streaming recognizer, unless it already fell back to the short one.
@@ -1321,18 +1089,17 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
     companyApprovalExpiresAt: audience.until || null,
     meetingMaterials: materials.state(),
     realtime: { ...realtimeConfig, hotwords: realtimeHotwords().length, fullHotwords },
-    slowBrain: { model: slowModel, fallback: slowFallback || null, hedgeMs: slowHedgeMs, effort: 'medium' },
+    slowBrain: {
+      model: models.slowModel,
+      fallback: models.slowFallback || null,
+      hedgeMs: models.slowHedgeMs,
+      effort: 'medium',
+    },
     capabilities,
     correction: corrector ? corrector.state() : { enabled: false },
     modelGuard: guard.state(),
     agent: agent.state(),
-    tracing: tracer ? tracer.state() : { enabled: false, issue: traceIssue },
-    langfuseTracing: langfuseTracer
-      ? langfuseTracer.state()
-      : {
-          enabled: false,
-          issue: langfuseIssue ?? (env.LANGFUSE_TRACING === 'true' ? 'LANGFUSE_CONFIG_MISSING' : null),
-        },
+    ...traceBridge.state(env),
     transcriptInput: nativeCaptions.state(),
     inputs: inputControls.state(),
     prompts: { ...managedPrompts.state(), activeFast: agent.rt?.prompt ?? null },
@@ -1456,13 +1223,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
         try {
-          return res.end(
-            JSON.stringify(
-              await readExecutionFromStore(session, req.url.split('/').at(-1), {
-                authorize: (scope, sources) => agent.canUseAnswer({ preparedContext: scope }, sources),
-              }),
-            ),
-          );
+          return res.end(JSON.stringify(await assembled.readExecution(req.url.split('/').at(-1))));
         } catch (error) {
           res.writeHead(error.code === 'EXECUTION_ACCESS_DENIED' ? 403 : 404);
           return res.end(JSON.stringify({ code: error.code }));
@@ -1476,19 +1237,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       if (req.method === 'GET' && req.url === '/executions') {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
-        return res.end(
-          JSON.stringify({
-            executions: session
-              .contextEvents()
-              .filter(
-                (event) =>
-                  event.type === 'model.execution.manifest' &&
-                  agent.canUseAnswer({ preparedContext: event.payload.context }, event.payload.sources),
-              )
-              .slice(-16)
-              .map((event) => ({ callId: event.payload.callId, turnId: event.payload.context.turnId, seq: event.seq })),
-          }),
-        );
+        return res.end(JSON.stringify({ executions: assembled.listExecutions() }));
       }
       if (req.method === 'GET' && req.url === '/prompts') {
         res.setHeader('Content-Type', 'application/json');
@@ -1522,22 +1271,16 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       if (req.url === '/inputs') {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
-        try {
-          return res.end(JSON.stringify(inputControls.command(body)));
-        } catch (error) {
-          res.writeHead(error.code === 'INPUT_SCOPE_CHANGED' ? 409 : 400);
-          return res.end(JSON.stringify({ code: error.code || 'INPUT_COMMAND_INVALID' }));
-        }
+        const result = assembled.commandInputs(body);
+        res.writeHead(result.status);
+        return res.end(JSON.stringify(result.payload));
       }
       if (req.url === '/prompts') {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store');
-        try {
-          return res.end(JSON.stringify(managedPrompts.command(body)));
-        } catch (error) {
-          res.writeHead(error.code === 'PROMPT_SCOPE_CHANGED' ? 409 : 400);
-          return res.end(JSON.stringify({ code: error.code || 'PROMPT_COMMAND_INVALID' }));
-        }
+        const result = assembled.commandPrompts(body);
+        res.writeHead(result.status);
+        return res.end(JSON.stringify(result.payload));
       }
       if (req.url === '/stop') {
         agent.stop('operator_stopped');
@@ -1597,7 +1340,6 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
               agent.resetConversation();
               fastWake.stopStream();
               briefingSignature = '';
-              anticipatedSignature = '';
               resetBrief();
               agent.setBriefing('');
               agent.setAnticipated([]);
@@ -1730,7 +1472,6 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
               },
             });
             briefingSignature = '';
-            anticipatedSignature = '';
             resetBrief();
             agent.setBriefing('');
             agent.setAnticipated([]);
