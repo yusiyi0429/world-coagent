@@ -4,6 +4,8 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { WorldReader } from '../packages/session/src/world.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
+import { getCompanyContext, listObjects } from '../packages/world/src/read.ts';
 import { AfterMeetingQueue } from '../after-meeting/queue.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
 
@@ -17,7 +19,8 @@ const ids = {
 };
 const binding = { scope_id: ids.scope, principal_id: ids.person };
 
-const reader = (transport) => new WorldReader({ token: 'read-secret', origin, transport });
+const readClient = (transport) => createWorldClient({ token: 'read-secret', origin, transport });
+const reader = (transport) => new WorldReader({ client: readClient(transport) });
 const writer = ({ queue, tokenFile }, transport) =>
   createWorldSourceReturn({ queue, tokenFile, binding, sourceId: 'doc-one', origin, transport });
 
@@ -47,11 +50,11 @@ test('world reads send the same method, URL, headers and body on the wire', asyn
     return Response.json({ data: { items: [] } });
   });
   const world = reader(transport);
-  await world.get('/v1/world/objects?type=Task&limit=100');
-  await world.get('/v1/world/objects/' + ids.object);
-  await world.get('/v1/world/objects/' + ids.object + '/events');
+  await listObjects(world.client, { type: 'Task', limit: 100 });
+  await world.object(ids.object);
+  await world.events(ids.object);
   await world.context(ids.object, '进展如何');
-  await world.companyContext({ question: '公司进展', object_limit: 100 });
+  await getCompanyContext(world.client, { question: '公司进展', object_limit: 100 });
   const auth = { Authorization: 'Bearer read-secret' };
   const json = { ...auth, 'Content-Type': 'application/json' };
   assert.deepEqual(calls, [
@@ -86,15 +89,17 @@ test('world read failures keep their codes and statuses', async () => {
     if (path.endsWith('/company-context')) return new Response('', { status: 404 });
     return new Response('', { status: 403 });
   });
-  await assert.rejects(world.get('/v1/world/objects/' + ids.object), { code: 'WORLD_HTTP_403', status: 403 });
+  await assert.rejects(world.object(ids.object), { code: 'WORLD_HTTP_403', status: 403 });
   await assert.rejects(world.context(ids.object, '问题'), { code: 'WORLD_CONTEXT_HTTP_500' });
-  await assert.rejects(world.companyContext({ question: '问题' }), {
+  await assert.rejects(getCompanyContext(world.client, { question: '问题' }), {
     code: 'WORLD_COMPANY_CONTEXT_HTTP_404',
     status: 404,
   });
-  const unconfigured = new WorldReader({ origin, transport: async () => assert.fail('no request without a token') });
-  await assert.rejects(unconfigured.get('/v1/world/objects/' + ids.object), { code: 'WORLD_CREDENTIAL_MISSING' });
-  await assert.rejects(unconfigured.companyContext({ question: '问题' }), { code: 'WORLD_CREDENTIAL_MISSING' });
+  const unconfigured = createWorldClient({ origin, transport: async () => assert.fail('no request without a token') });
+  await assert.rejects(new WorldReader({ client: unconfigured }).object(ids.object), {
+    code: 'WORLD_CREDENTIAL_MISSING',
+  });
+  await assert.rejects(getCompanyContext(unconfigured, { question: '问题' }), { code: 'WORLD_CREDENTIAL_MISSING' });
 });
 
 async function sourceFixture(run) {

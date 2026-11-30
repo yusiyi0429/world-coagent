@@ -117,11 +117,13 @@ function fakeWorld() {
       calls.list++;
       return catalog;
     },
-    async get(path) {
-      const oid = path.split('/').at(-1);
+    async object(oid) {
       calls.get.push(oid);
       if (!objects[oid]) throw Object.assign(Error('x'), { code: 'WORLD_HTTP_404' });
       return objects[oid];
+    },
+    async events() {
+      throw Object.assign(Error('x'), { code: 'WORLD_HTTP_404' });
     },
   };
 }

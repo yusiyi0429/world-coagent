@@ -17,6 +17,7 @@ import { SpeechClient } from '@nexus/session/speech.mjs';
 import { MeetingStore } from '@nexus/session/store.mjs';
 import { MeetingSession } from '@nexus/session/session.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
+import { createWorldClient } from '@nexus/world/client.ts';
 import { PulseMicrophone, receiveMeetingAudio } from '@nexus/meeting/audio.mjs';
 import { MeetingBoard } from '@nexus/meeting/board.mjs';
 import { FastWake } from '@nexus/meeting/fast-wake.mjs';
@@ -294,7 +295,10 @@ const anticipator = createAnticipator({
 });
 // Speed first: a fast non-reasoning model draws the board (bar ~1.3 s, Gantt ~7 s measured).
 const visualGen = createVisualGen({ ...modelConfig, model: 'aliyun/qwen3.8-flash', redact: guard.redactor('visual') });
-const world = new WorldReader({ token: env.MEETING_WORLD_READ_TOKEN, origin: worldOrigin(env), includeContext: true });
+const world = new WorldReader({
+  client: createWorldClient({ origin: worldOrigin(env), token: env.MEETING_WORLD_READ_TOKEN }),
+  includeContext: true,
+});
 const microphone = new PulseMicrophone({ speech });
 await microphone.mute();
 const player = new StreamPlayer({ rate: 24000 });
@@ -511,7 +515,7 @@ async function missionDigest(signal, period) {
   const rows = await Promise.all(
     missions.map(async (m) => {
       try {
-        const o = await world.get('/v1/world/objects/' + m.object_id, signal),
+        const o = await world.object(m.object_id, signal),
           b = o.business || {};
         const owner = (o.identity?.responsible?.principals || []).map((p) => p.display_name).join('、') || '未写';
         const goal = (b.relations || []).find((r) => r.field === 'goal_ref')?.value?.object_id;

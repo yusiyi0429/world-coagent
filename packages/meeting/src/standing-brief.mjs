@@ -659,8 +659,8 @@ export async function buildStandingBrief({
       // The object and its recorded events (daily progress and facts written into the ontology; 10-26: read it all).
       try {
         const [o, ev] = await Promise.all([
-          world.get('/v1/world/objects/' + item.object_id, signal),
-          world.get('/v1/world/objects/' + item.object_id + '/events', signal).catch(() => ({ readFailed: true })),
+          world.object(item.object_id, signal),
+          world.events(item.object_id, signal).catch(() => ({ readFailed: true })),
         ]);
         objects.set(item.object_id, {
           version: item.version,

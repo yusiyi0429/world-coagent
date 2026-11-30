@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { worldOrigin } from '../packages/config/src/env.mjs';
 import { WorldReader } from '../packages/session/src/world.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
 
 test('the world address comes from MEETING_WORLD_URL and is reduced to its origin', () => {
   assert.equal(worldOrigin({}), null);
@@ -31,12 +32,14 @@ test('WorldReader sends every request to the configured origin and is not ready 
     urls.push(url);
     return new Response(JSON.stringify({ data: { business: { object_id: 'x' } } }), { status: 200 });
   };
-  const reader = new WorldReader({ token: 't', origin: 'http://localhost:8080', transport });
+  const reader = new WorldReader({
+    client: createWorldClient({ token: 't', origin: 'http://localhost:8080', transport }),
+  });
   assert.equal(reader.ready, true);
-  await reader.get('/v1/world/objects/00000000-0000-0000-0000-000000000001');
+  await reader.object('00000000-0000-0000-0000-000000000001');
   assert.deepEqual(urls, ['http://localhost:8080/v1/world/objects/00000000-0000-0000-0000-000000000001']);
 
-  const unconfigured = new WorldReader({ token: 't', transport });
+  const unconfigured = new WorldReader({ client: createWorldClient({ token: 't', transport }) });
   assert.equal(unconfigured.ready, false);
-  await assert.rejects(unconfigured.get('/v1/world/objects'), { code: 'WORLD_URL_MISSING' });
+  await assert.rejects(unconfigured.list(), { code: 'WORLD_URL_MISSING' });
 });

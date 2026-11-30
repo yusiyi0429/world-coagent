@@ -1,4 +1,5 @@
 import { beijingPeriod, requestedPeriod } from './meeting-period.mjs';
+import { getCompanyContext, getObject, getObjectContext, getObjectEvents, listObjects } from '@nexus/world/read.ts';
 import { createHash } from 'node:crypto';
 const idPattern = /^[a-f0-9-]{36}$/;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -13,35 +14,20 @@ const score = (query, value) => {
   return [...words(query)].filter((x) => known.has(x)).length;
 };
 export class WorldReader {
-  constructor({ token, origin, transport = fetch, clock = Date.now, includeContext = false } = {}) {
-    this.token = token;
-    this.origin = origin;
-    this.transport = transport;
+  constructor({ client, clock = Date.now, includeContext = false }) {
+    this.client = client;
     this.clock = clock;
     this.catalogs = new Map();
     this.includeContext = includeContext;
   }
   get ready() {
-    return Boolean(this.token && this.origin);
+    return Boolean(this.client.token && this.client.origin);
   }
-  url(path) {
-    if (!this.origin) throw Object.assign(Error('本体地址未配置'), { code: 'WORLD_URL_MISSING' });
-    return this.origin + path;
+  object(objectId, signal) {
+    return getObject(this.client, objectId, signal);
   }
-  async get(path, signal) {
-    if (!this.token) throw Object.assign(Error('本体读取凭据未配置'), { code: 'WORLD_CREDENTIAL_MISSING' });
-    if (!/^\/v1\/world\/objects(?:\?[A-Za-z0-9%&_=.-]+|\/[a-f0-9-]{36}(?:\/events)?)?$/.test(path))
-      throw Error('本体读取路径不允许');
-    const response = await this.transport(this.url(path), {
-      method: 'GET',
-      redirect: 'error',
-      signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]),
-      headers: { Authorization: 'Bearer ' + this.token },
-    });
-    if (!response.ok)
-      throw Object.assign(Error('本体读取失败'), { code: 'WORLD_HTTP_' + response.status, status: response.status });
-    const data = await response.json();
-    return data.data || data;
+  events(objectId, signal) {
+    return getObjectEvents(this.client, objectId, signal);
   }
   async list(signal, { period = beijingPeriod(this.clock()) } = {}) {
     if (!/^\d{4}-(?:0[1-9]|1[0-2])$/u.test(period)) throw Error('Invalid World period');
@@ -55,20 +41,19 @@ export class WorldReader {
         const items = [];
         let cursor = null;
         for (let page = 0; page < 10; page++) {
-          const query = new URLSearchParams({
+          const query = {
             type,
-            limit: '100',
-            ...(['PeriodGoal', 'Mission', 'Task'].includes(type) ? { period } : {}),
-            ...(cursor ? { cursor } : {}),
-          });
+            limit: 100,
+            period: ['PeriodGoal', 'Mission', 'Task'].includes(type) ? period : undefined,
+            cursor,
+          };
           let result;
           try {
-            result = await this.get('/v1/world/objects?' + query, signal);
+            result = await listObjects(this.client, query, signal);
           } catch (error) {
             if (extra.includes(type) && error?.name !== 'AbortError') return items;
             throw error;
           }
-          if (!Array.isArray(result.items)) throw Error('本体清单格式不符');
           items.push(...result.items);
           cursor = result.next_cursor;
           if (!cursor) break;
@@ -82,56 +67,9 @@ export class WorldReader {
     if (this.catalogs.size > 6) this.catalogs.delete(this.catalogs.keys().next().value);
     return items;
   }
-  async context(objectId, question, signal) {
-    if (!this.token || !idPattern.test(objectId)) throw Error('Invalid ontology context request');
-    const response = await this.transport(this.url('/v1/world/objects/' + objectId + '/context'), {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]),
-      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, budget: { max_chars: 12000, max_events_per_object: 3 }, recent_days: 30 }),
-    });
-    if (!response.ok)
-      throw Object.assign(Error('本体上下文读取失败'), { code: 'WORLD_CONTEXT_HTTP_' + response.status });
-    const data = await response.json(),
-      result = data.data || data,
-      markdown = result.context_pack?.markdown || result.markdown;
-    if (typeof markdown !== 'string' || !markdown.trim() || markdown.length > 80000) throw Error('本体上下文格式不符');
-    return { ...result, markdown };
-  }
-  async companyContext(request, signal) {
-    if (!this.token) throw Object.assign(Error('本体读取凭据未配置'), { code: 'WORLD_CREDENTIAL_MISSING' });
-    if (typeof request.question !== 'string' || !request.question.trim() || request.question.length > 2000)
-      throw Error('请给出2000字以内的具体公司问题');
-    const response = await this.transport(this.url('/v1/world/company-context'), {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.any([AbortSignal.timeout(25000), ...(signal ? [signal] : [])]),
-      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
-    if (!response.ok)
-      throw Object.assign(Error('公司全局资料读取失败'), {
-        code: 'WORLD_COMPANY_CONTEXT_HTTP_' + response.status,
-        status: response.status,
-      });
-    const raw = await response.json(),
-      result = raw.data || raw;
-    if (
-      result.interface_version !== 'tkos.world-company-context/0.1' ||
-      !idPattern.test(result.scope?.scope_id || '') ||
-      !Array.isArray(result.context_pack?.materials) ||
-      typeof result.context_pack.markdown !== 'string' ||
-      result.context_pack.markdown.length > 200000 ||
-      !Number.isInteger(result.retrieval?.scanned_headers) ||
-      !(
-        result.retrieval.next_cursor === null ||
-        (typeof result.retrieval.next_cursor === 'string' && result.retrieval.next_cursor.length <= 4096)
-      ) ||
-      !Array.isArray(result.gaps)
-    )
-      throw Error('公司全局资料格式不符');
-    return result;
+  context(objectId, question, signal) {
+    const request = { question, budget: { max_chars: 12000, max_events_per_object: 3 }, recent_days: 30 };
+    return getObjectContext(this.client, objectId, request, signal);
   }
   async companySources(question, signal) {
     const request = { question, object_limit: 100, max_chars: 60000, recent_days: 30, max_events_per_object: 5 };
@@ -143,7 +81,7 @@ export class WorldReader {
       pages = 0;
     do {
       const query = { ...request, ...(cursor ? { cursor } : {}) },
-        pack = await this.companyContext(query, signal);
+        pack = await getCompanyContext(this.client, query, signal);
       if (scopeId && pack.scope.scope_id !== scopeId) throw Error('本体公司范围已变化，停止读取');
       scopeId = pack.scope.scope_id;
       scanned += pack.retrieval.scanned_headers;
@@ -260,12 +198,10 @@ export class WorldReader {
         const sources = [];
         if (!idPattern.test(item.object_id)) throw Error('本体对象编号无效');
         const [object, context, events] = await Promise.all([
-          this.get('/v1/world/objects/' + item.object_id, signal),
+          this.object(item.object_id, signal),
           this.includeContext && item.object_type === 'Company' ? this.context(item.object_id, question, signal) : null,
           // Recent progress written for this unit/goal/Mission (daily progress and the like), read alongside it (10-26).
-          item.object_type !== 'Company'
-            ? this.get('/v1/world/objects/' + item.object_id + '/events', signal).catch(() => null)
-            : null,
+          item.object_type !== 'Company' ? this.events(item.object_id, signal).catch(() => null) : null,
         ]);
         const b = object.business;
         if (
@@ -385,7 +321,7 @@ export class WorldReader {
       packs = new Map();
     for (const source of company) {
       const key = JSON.stringify(source.companyRequest);
-      if (!packs.has(key)) packs.set(key, await this.companyContext(source.companyRequest, signal));
+      if (!packs.has(key)) packs.set(key, await getCompanyContext(this.client, source.companyRequest, signal));
       const pack = packs.get(key),
         material = pack.context_pack.materials.find(
           (item) => item.ref === source.objectId + '@' + source.objectVersion,
@@ -405,7 +341,7 @@ export class WorldReader {
         const expected = sources.filter((s) => s.objectId === id),
           contexts = expected.filter((s) => s.origin === 'world_context');
         const [current, ...packs] = await Promise.all([
-          this.get('/v1/world/objects/' + id, signal),
+          this.object(id, signal),
           ...contexts.map((source) => this.context(id, source.contextQuestion, signal)),
         ]);
         if (

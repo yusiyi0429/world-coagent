@@ -7,6 +7,7 @@ import { MeetingSession } from '@nexus/session/session.mjs';
 import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
+import { createWorldClient } from '@nexus/world/client.ts';
 import { FastSlowAgent, sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
 import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
 import { FastWake } from '@nexus/meeting/fast-wake.mjs';
@@ -93,8 +94,7 @@ export function createLocalApp({
     effort: 'medium',
   };
   const world = new WorldReader({
-    token: config.MEETING_WORLD_READ_TOKEN,
-    origin: worldOrigin(config),
+    client: createWorldClient({ origin: worldOrigin(config), token: config.MEETING_WORLD_READ_TOKEN }),
     includeContext: true,
   });
   const companyAvailable = () =>

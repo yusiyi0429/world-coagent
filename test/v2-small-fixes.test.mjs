@@ -1,19 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorldReader } from '../packages/session/src/world.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
 
 test('World search keeps the requested month separate from the current-month cache', async () => {
   const periods = [];
   const world = new WorldReader({
-    token: 'fixture',
-    origin: 'https://world.test',
+    client: createWorldClient({
+      token: 'fixture',
+      origin: 'https://world.test',
+      transport: async (url) => {
+        const query = new URL(url).searchParams;
+        if (query.get('type') === 'Mission') periods.push(query.get('period'));
+        return Response.json({ items: [] });
+      },
+    }),
     clock: () => Date.parse('2026-11-05T08:00:00+08:00'),
-    transport: async (url) => {
-      const query = new URL(url).searchParams;
-      if (query.get('type') === 'Mission') periods.push(query.get('period'));
-      return Response.json({ items: [] });
-    },
   });
   for (const q of ['十月有哪些 Mission', '本月有哪些 Mission', '我说的是十月 Mission']) await world.search(q);
   assert.deepEqual(periods, ['2026-10', '2026-11']);

@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createMeetingObjectReader } from './object-association.mjs';
-import { WorldReader } from '@nexus/session/world.mjs';
+import { createWorldClient } from '@nexus/world/client.ts';
+import { getObject } from '@nexus/world/read.ts';
 import { worldOrigin } from '@nexus/config/env.mjs';
 import { createWorldSourceReturn } from './world-source-return.mjs';
 import { sourceUploadFingerprint } from './official-minutes.mjs';
@@ -418,11 +419,11 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
         : context;
       return current.meetings?.[meetingId]?.verbatimEvidence || null;
     };
-    const world = new WorldReader({ token: env.MEETING_WORLD_READ_TOKEN, origin: worldUrl });
+    const world = createWorldClient({ origin: worldUrl, token: env.MEETING_WORLD_READ_TOKEN });
     // Each request is a GET for a material-bound exact ID; never WorldReader.list/current-month search.
     const objectReader = async ({ meeting, anchors, signal }) =>
       createMeetingObjectReader({
-        getHead: (id, { signal }) => world.get('/v1/world/objects/' + id, signal),
+        getHead: (id, { signal }) => getObject(world, id, signal),
         bindings: async () => [...anchors, ...(context.meetings?.[meeting.id]?.anchors || [])],
       })({ meeting, signal });
     worker = createStandaloneWorker({
