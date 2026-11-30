@@ -21,7 +21,7 @@
     "node_modules",
     "**/vendor/**",
     "apps/*/public/**",
-    "packages/meeting/src/camera/**",
-    "packages/meeting/src/autojoin/**"
+    "packages/feishu/src/camera/**",
+    "packages/feishu/src/autojoin/**"
   ]
 }

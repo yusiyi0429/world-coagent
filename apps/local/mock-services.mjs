@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { readinessDecision } from '@nexus/meeting/fast-readiness.mjs';
+import { readinessDecision } from '@nexus/dialogue/fast-readiness.mjs';
 
 export const mockSource = {
   id: 'local-fixture@1',

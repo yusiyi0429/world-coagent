@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTracer, tracingConfig } from '../packages/meeting/src/langfuse-trace.mjs';
+import { createTracer, tracingConfig } from '../packages/observability/src/langfuse-trace.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const envOn = { LANGFUSE_TRACING: 'true', LANGFUSE_PUBLIC_KEY: 'pk-lf-test', LANGFUSE_SECRET_KEY: 'sk-lf-test' };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createNexusPublicationCli } from '../after-meeting/nexus-publication-cli.mjs';
-import { nexusMeetingIdentity } from '../packages/meeting/src/meeting-identity.mjs';
+import { nexusMeetingIdentity } from '../packages/feishu/src/meeting-identity.mjs';
 import { createFeishuSourceAdapter } from '../after-meeting/feishu-source-adapter.mjs';
 
 const meeting = {

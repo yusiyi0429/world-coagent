@@ -6,6 +6,6 @@ const config = readConfig();
 Object.assign(process.env, config);
 process.argv = [process.argv[0], process.argv[1], ...args];
 if (kind === 'native') {
-  const { runNativeRelay } = await import('@nexus/meeting/native-relay.mjs');
+  const { runNativeRelay } = await import('@nexus/feishu/native-relay.mjs');
   await runNativeRelay(args);
-} else await import('@nexus/meeting/roster-relay.mjs');
+} else await import('@nexus/feishu/roster-relay.mjs');

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { meetingHotwords, hotwordsFromBrief, legacyRealtimeHotwords } from '../packages/meeting/src/hotwords.mjs';
-import { sessionConfig } from '../packages/meeting/src/fast-slow.mjs';
+import { meetingHotwords, hotwordsFromBrief, legacyRealtimeHotwords } from '../packages/knowledge/src/hotwords.mjs';
+import { sessionConfig } from '../packages/dialogue/src/fast-slow.mjs';
 
 test('hotwords cover the confirmed groups, without the rejected words, deduplicated and within limits', () => {
   const words = meetingHotwords({ limit: 100, wake: false });

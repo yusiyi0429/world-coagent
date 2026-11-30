@@ -1,0 +1,16 @@
+{
+  "name": "@nexus/observability",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@langfuse/client": "6.1.1",
+    "@langfuse/otel": "6.1.1",
+    "@langfuse/tracing": "6.1.1",
+    "@opentelemetry/sdk-node": "0.223.0",
+    "langsmith": "0.10.8"
+  }
+}

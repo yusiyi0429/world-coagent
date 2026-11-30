@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
-import { RelayTransport, relayBackoff } from '../packages/meeting/src/relay-transport.mjs';
+import { RelayTransport, relayBackoff } from '../packages/feishu/src/relay-transport.mjs';
 function fake() {
   const c = new EventEmitter();
   c.stdin = new PassThrough();

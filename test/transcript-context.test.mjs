@@ -58,7 +58,7 @@ test('unrelated overlapping speech remains separate', () =>
     reconcileTranscripts([row('a', 'volc_live', '预算只有十八万'), row('b', 'feishu_native', '下周再讨论上线')]).length,
     2,
   ));
-import { FastWake } from '../packages/meeting/src/fast-wake.mjs';
+import { FastWake } from '../packages/dialogue/src/fast-wake.mjs';
 test('continuous stream keeps context while wake is disabled and through wake handoff', () => {
   let now = 10000,
     canWake = false,

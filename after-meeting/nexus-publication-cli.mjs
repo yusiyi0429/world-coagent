@@ -6,7 +6,7 @@ import {
   createNexusMeetingCli,
   nexusMeetingEnvironment,
   nexusMeetingIdentity,
-} from '@nexus/meeting/meeting-identity.mjs';
+} from '@nexus/feishu/meeting-identity.mjs';
 import { effectDiagnostics } from './queue.mjs';
 const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
 const TRANSCRIPT_FILE = 'transcript.md';

@@ -6,16 +6,16 @@ import { MeetingSession } from '@nexus/session/session.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
-import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
-import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
-import { FastWake } from '@nexus/meeting/fast-wake.mjs';
-import { slowModelDefault } from '@nexus/meeting/slow-brain.mjs';
-import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
+import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
+import { FastWake } from '@nexus/dialogue/fast-wake.mjs';
+import { slowModelDefault } from '@nexus/dialogue/slow-brain.mjs';
+import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { validateLiveConfig, worldOrigin } from '@nexus/config/env.mjs';
-import { fastslowRecordedEventTypes } from '@nexus/meeting/fastslow-event-policy.mjs';
-import { sourceReferences } from '@nexus/meeting/model-execution.mjs';
-import { fromWorld } from '@nexus/meeting/briefing.mjs';
+import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
+import { sourceReferences } from '@nexus/observability/model-execution.mjs';
+import { fromWorld } from '@nexus/knowledge/briefing.mjs';
 import { TextDialog } from './text-dialog.mjs';
 import { createMockServices } from './mock-services.mjs';
 import { BrowserPlayer } from './browser-player.mjs';
@@ -347,7 +347,7 @@ export function createLocalApp({
       if (request.method === 'GET' && request.url === '/render-board.js') {
         response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
         return response.end(
-          await readFile(new URL('../../packages/meeting/src/camera/render-board.js', import.meta.url)),
+          await readFile(new URL('../../packages/feishu/src/camera/render-board.js', import.meta.url)),
         );
       }
       if (request.method === 'GET' && assets[request.url]) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const code = (name) => readFileSync(new URL('../packages/meeting/src/camera/' + name, import.meta.url), 'utf8');
+const code = (name) => readFileSync(new URL('../packages/feishu/src/camera/' + name, import.meta.url), 'utf8');
 
 test('camera bridge polls promptly and keeps only one request outstanding', async () => {
   let tick,

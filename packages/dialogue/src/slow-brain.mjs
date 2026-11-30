@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { researchWeb } from './web-search.mjs';
 import { buildDialogue, retainedDialogue } from './model-dialogue.mjs';
-import { createExecutionCapture } from './model-execution.mjs';
+import { createExecutionCapture } from '@nexus/observability/model-execution.mjs';
 import { buildModelContext, locateInputComposition } from './model-context.mjs';
 import { checkedAnswerEvidence } from './answer-evidence.mjs';
-import { sourceLabel } from './standing-brief.mjs';
+import { sourceLabel } from '@nexus/knowledge/standing-brief.mjs';
 import { countRedactions } from './redaction.mjs';
 import { personaPrompt, personaVersion, personaSections } from './persona.mjs';
 // Slow brain: deep reasoning that runs beside the realtime voice and never blocks it.

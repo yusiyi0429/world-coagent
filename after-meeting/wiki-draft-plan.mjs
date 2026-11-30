@@ -1,6 +1,6 @@
 import { digest } from './queue.mjs';
 import { assertOfficialMinutesCoverage, generateMinutesDraft, renderMinutesDraftXml } from './minutes-draft.mjs';
-import { nexusMeetingIdentity } from '@nexus/meeting/meeting-identity.mjs';
+import { nexusMeetingIdentity } from '@nexus/feishu/meeting-identity.mjs';
 import { resolveWikiTarget, wikiDestinationKey } from './wiki-publication.mjs';
 const fail = (code) => Object.assign(Error(code), { code });
 const esc = (s) =>

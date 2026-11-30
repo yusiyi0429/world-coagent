@@ -1,11 +1,16 @@
 {
-  "name": "@nexus/feishu",
+  "name": "@nexus/feishu-app",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "dependencies": {
+    "@nexus/config": "*",
+    "@nexus/dialogue": "*",
+    "@nexus/feishu": "*",
+    "@nexus/knowledge": "*",
     "@nexus/meeting": "*",
+    "@nexus/observability": "*",
     "@nexus/session": "*",
-    "@nexus/config": "*"
+    "@nexus/world": "*"
   }
 }

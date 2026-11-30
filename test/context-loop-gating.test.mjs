@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contextOnlyLoop, NativeCaptions } from '../packages/meeting/src/native-captions.mjs';
+import { contextOnlyLoop, NativeCaptions } from '../packages/feishu/src/native-captions.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
 

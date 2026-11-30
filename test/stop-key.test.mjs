@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { isPttHeld } from './helpers/fast-slow-internals.mjs';
 
 // The keyboard mic's second button (✗) makes Nexus stop at once: agent.hush().

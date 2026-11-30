@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readConfig } from '@nexus/config/env.mjs';
-import { createSlowBrain } from '@nexus/meeting/slow-brain.mjs';
+import { createSlowBrain } from '@nexus/dialogue/slow-brain.mjs';
 
 const config = readConfig();
 assert.ok(config.BOCHA_API_KEY, 'BOCHA_API_KEY is required');

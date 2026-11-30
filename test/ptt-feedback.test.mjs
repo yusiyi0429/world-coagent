@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import {
   bufferedAudioFrames,
   raiseCorrection,
@@ -14,8 +14,8 @@ import {
   rememberHeard,
   startVisual,
 } from './helpers/fast-slow-internals.mjs';
-import { StreamPlayer } from '../packages/meeting/src/stream-player.mjs';
-import { MeetingBoard } from '../packages/meeting/src/board.mjs';
+import { StreamPlayer } from '../packages/feishu/src/stream-player.mjs';
+import { MeetingBoard } from '../packages/dialogue/src/board.mjs';
 
 function fixture({
   waitBeforeReceipt = false,
@@ -173,7 +173,7 @@ test('camera renderer keeps the centered orb and renders the supplied phase labe
   );
   const sandbox = { window: {}, document: { createElement: () => ({ getContext: () => ctx }) } };
   runInNewContext(
-    readFileSync(new URL('../packages/meeting/src/camera/render-board.js', import.meta.url), 'utf8'),
+    readFileSync(new URL('../packages/feishu/src/camera/render-board.js', import.meta.url), 'utf8'),
     sandbox,
   );
   for (const label of ['正在听会', '可以说了', '正在思考', '正在查公司本体', '正在联网搜索']) {

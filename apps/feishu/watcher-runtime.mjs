@@ -8,8 +8,8 @@ import { observedJoinReceipt } from './join-intent.mjs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { createNexusMeetingCli } from '@nexus/meeting/meeting-identity.mjs';
-import { RelayTransport, relayDiagnostic } from '@nexus/meeting/relay-transport.mjs';
+import { createNexusMeetingCli } from '@nexus/feishu/meeting-identity.mjs';
+import { RelayTransport, relayDiagnostic } from '@nexus/feishu/relay-transport.mjs';
 
 const SCAN_MS = Number(process.env.NEXUS_SCAN_MS) || 5 * 60_000;
 const ACTIVE_POLL_MS = 15_000;
@@ -47,7 +47,7 @@ const transport = new RelayTransport({
 const relayScript = (name) =>
   process.env.NEXUS_RELAY_DIR
     ? process.env.NEXUS_RELAY_DIR + '/' + name
-    : fileURLToPath(new URL('../../packages/meeting/src/' + name, import.meta.url));
+    : fileURLToPath(new URL('../../packages/feishu/src/' + name, import.meta.url));
 
 export function meetingFromEvent(event) {
   const url = event?.vchat?.meeting_url || '';

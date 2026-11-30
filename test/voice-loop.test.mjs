@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { VoiceLoop } from '../packages/meeting/src/voice-loop.mjs';
+import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';
 
 function setup(t, adapters = {}, loopOptions = {}) {
   let now = 1000,

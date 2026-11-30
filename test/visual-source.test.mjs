@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createVisualGen } from '../packages/meeting/src/slow-brain.mjs';
+import { createVisualGen } from '../packages/dialogue/src/slow-brain.mjs';
 
 test('Qwen receives source-backed visuals and returns the requested table', async () => {
   let request;

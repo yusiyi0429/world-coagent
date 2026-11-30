@@ -2,7 +2,7 @@ import { requestedPeriod, beijingPeriod } from '@nexus/session/meeting-period.mj
 import { readCompanyProgress } from '@nexus/config/company-progress.mjs';
 import { worldOrigin } from '@nexus/config/env.mjs';
 import { initialMeeting } from './bootstrap.mjs';
-import { explicitMeetingObjectAnchors } from '@nexus/meeting/object-anchors.mjs';
+import { explicitMeetingObjectAnchors } from '@nexus/knowledge/object-anchors.mjs';
 // Nexus fast-mouth / slow-brain entry. Replaces main.mjs in the same container
 // (same control port and relay endpoints); main.mjs stays as the rollback path.
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -15,34 +15,34 @@ import { MeetingStore } from '@nexus/session/store.mjs';
 import { MeetingSession } from '@nexus/session/session.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
-import { PulseMicrophone, receiveMeetingAudio } from '@nexus/meeting/audio.mjs';
-import { FastWake } from '@nexus/meeting/fast-wake.mjs';
-import { voiceProfile } from '@nexus/meeting/voice-profile.mjs';
-import { NativeCaptions, contextOnlyLoop } from '@nexus/meeting/native-captions.mjs';
+import { PulseMicrophone, receiveMeetingAudio } from '@nexus/feishu/audio.mjs';
+import { FastWake } from '@nexus/dialogue/fast-wake.mjs';
+import { voiceProfile } from '@nexus/dialogue/voice-profile.mjs';
+import { NativeCaptions, contextOnlyLoop } from '@nexus/feishu/native-captions.mjs';
 import { handleNativeEvents } from './native-events.mjs';
 import { createControlServer } from './control-routes.ts';
 import { appendBackgroundDiagnostic, startRuntimePersistence } from './persistence-runtime.mjs';
 import { handleDurableCommand } from '@nexus/session/durable-command.mjs';
 import { readinessResponse } from '@nexus/session/readiness-status.mjs';
-import { fastslowRecordedEventTypes } from '@nexus/meeting/fastslow-event-policy.mjs';
-import { OpenAudience } from '@nexus/meeting/audience.mjs';
-import { MeetingMaterials } from '@nexus/meeting/meeting-materials.mjs';
-import { MeetingDocumentReader } from '@nexus/meeting/meeting-documents.mjs';
-import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
-import { StreamPlayer } from '@nexus/meeting/stream-player.mjs';
-import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
+import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
+import { OpenAudience } from '@nexus/feishu/audience.mjs';
+import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.mjs';
+import { MeetingDocumentReader } from '@nexus/knowledge/meeting-documents.mjs';
+import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
+import { StreamPlayer } from '@nexus/feishu/stream-player.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
-import { meetingCapabilities, capabilityNotes } from '@nexus/meeting/capabilities.mjs';
-import { createRoomWatch } from '@nexus/meeting/room-watch.mjs';
-import { MeetingCorrector } from '@nexus/meeting/correction.mjs';
-import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
+import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.mjs';
+import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';
+import { MeetingCorrector } from '@nexus/dialogue/correction.mjs';
+import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
 import {
   buildBriefing,
   capSameTitle,
   createAnticipator,
   recentTranscriptText,
   fromWorld,
-} from '@nexus/meeting/briefing.mjs';
+} from '@nexus/knowledge/briefing.mjs';
 import {
   buildStandingBrief,
   needsEarlyRefresh,
@@ -52,11 +52,11 @@ import {
   updateDiscussionState,
   formatDiscussionState,
   selectSnippets,
-} from '@nexus/meeting/standing-brief.mjs';
-import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/meeting/hotwords.mjs';
-import { correctTerms, expandQuery } from '@nexus/meeting/glossary.mjs';
-import { validateMeetingInput } from '@nexus/meeting/input-scope.mjs';
-import { sourceReferences } from '@nexus/meeting/model-execution.mjs';
+} from '@nexus/knowledge/standing-brief.mjs';
+import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/knowledge/hotwords.mjs';
+import { correctTerms, expandQuery } from '@nexus/knowledge/glossary.mjs';
+import { validateMeetingInput } from '@nexus/knowledge/input-scope.mjs';
+import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 
 export function realAdapters(env) {
   const player = new StreamPlayer({ rate: 24000 });

@@ -253,14 +253,14 @@ HTTP 超时/断开只取消该请求的 ACK 等待，不移除共享写。unknow
 
 ### T4 代际隔离与 reset/join 竞态修复
 
-- **文件边界**：`apps/local/app.mjs`、`apps/feishu/runtime.mjs`、`packages/meeting/src/fast-slow.mjs`（仅代际守卫）、`packages/meeting/src/native-captions.mjs`（仅 contextOnlyLoop 接纳门控）、相关测试（`test/local-app.test.mjs` 及新增）。
+- **文件边界**：`apps/local/app.mjs`、`apps/feishu/runtime.mjs`、`packages/dialogue/src/fast-slow.mjs`（仅代际守卫）、`packages/feishu/src/native-captions.mjs`（仅 contextOnlyLoop 接纳门控）、相关测试（`test/local-app.test.mjs` 及新增）。
 - **内容**：7.1 短转换边界（transitioning 同步临界区、捕获旧句柄异步关闭、CAS 发布）；7.2 回调归属（来源身份任务创建时捕获；earlier summary generation token；contextOnlyLoop 仅在事件被接纳后调用 onEntry）；飞书 reset 补全 agent.stop/fastWake 停止；旧 generation 审计事件写回来源会议。
 - **验收**：reset 与 question 并发、双 join 逆序完成、旧 summary/ASR/board 回调不串会、resetEarlier 旧 finally 不清除新 busy；现有相关测试不回退。
 - **依赖**：无（不依赖 T1-T3；不使用持久化能力，纯编排修复）。
 
 ### T5 字幕可靠输入 + 持久化接线（集成）
 
-- **文件边界**：`packages/meeting/src/native-relay.mjs`、`native-cursor.mjs`、`relay-transport.mjs`、`native-captions.mjs`（协议部分）、`packages/session/src/store.mjs`/`session.mjs`（接入 persistence）、`apps/feishu/runtime.mjs`、`apps/local/app.mjs`（live 模式接线与事件策略统一）、相关测试。
+- **文件边界**：`packages/feishu/src/native-relay.mjs`、`native-cursor.mjs`、`relay-transport.mjs`、`native-captions.mjs`（协议部分）、`packages/session/src/store.mjs`/`session.mjs`（接入 persistence）、`apps/feishu/runtime.mjs`、`apps/local/app.mjs`（live 模式接线与事件策略统一）、相关测试。
 - **内容**：6.2 协议 v2（envelope、原 receipt 等待、checkpoint 原子、A→B→A 降级策略）；store.append 产生 receipt 入队；HTTP 等待 durable；`loadMeeting` hydration（含恢复标记，7.3）；本地 live 模式 FastSlow 事件纳入与飞书相同分类策略。
 - **验收**：超时重试等待原 receipt、零新增批次等待原 receipt、重启从 checkpoint 恢复、整批验证后才接纳、双 lane 独立、HTTP 语义表全对齐。
 - **依赖**：T1、T3、T4（合并后开工）。

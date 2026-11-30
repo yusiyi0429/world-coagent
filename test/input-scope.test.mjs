@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateMeetingInput } from '../packages/meeting/src/input-scope.mjs';
+import { validateMeetingInput } from '../packages/knowledge/src/input-scope.mjs';
 
 const scope = { meetingId: 'session', instanceId: 'instance-1', contextId: 'context', audienceVersion: 0 };
 const validate = (overrides) =>

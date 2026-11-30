@@ -19,7 +19,7 @@ import { createNexusPublicationCli } from './nexus-publication-cli.mjs';
 import { createMinutesSelector } from './minutes-selector.mjs';
 import { createWikiPublicationAdapter } from './wiki-publication.mjs';
 import { resolveWikiTarget } from './wiki-publication.mjs';
-import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
+import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
 import { createMinutesNotificationAdapter, notifyPublishedMinutes } from './minutes-notification.mjs';
 
 const fail = (code) => Object.assign(Error(code), { code });

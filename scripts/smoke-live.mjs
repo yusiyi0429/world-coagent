@@ -1,8 +1,8 @@
 import { readConfig, validateLiveConfig } from '@nexus/config/env.mjs';
-import { createSlowBrain } from '@nexus/meeting/slow-brain.mjs';
+import { createSlowBrain } from '@nexus/dialogue/slow-brain.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
-import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
-import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
+import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
 
 const config = readConfig();
 validateLiveConfig(config);

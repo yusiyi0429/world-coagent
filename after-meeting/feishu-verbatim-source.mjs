@@ -1,5 +1,5 @@
 import { digest } from './queue.mjs';
-import { nexusMeetingIdentity } from '@nexus/meeting/meeting-identity.mjs';
+import { nexusMeetingIdentity } from '@nexus/feishu/meeting-identity.mjs';
 const fail = (code) => Object.assign(Error(code), { code });
 const iso = (seconds) =>
   /^\d{10,13}$/u.test(String(seconds)) && Number.isFinite(Number(seconds))

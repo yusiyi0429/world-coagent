@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStandingBrief, sourceLabel } from '@nexus/meeting/standing-brief.mjs';
-import { buildRagPack, fromWorld } from '@nexus/meeting/briefing.mjs';
+import { buildStandingBrief, sourceLabel } from '@nexus/knowledge/standing-brief.mjs';
+import { buildRagPack, fromWorld } from '@nexus/knowledge/briefing.mjs';
 
 const progress = {
   id: 'company-progress:fixture',

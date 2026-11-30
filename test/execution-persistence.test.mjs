@@ -5,7 +5,7 @@ import { createPersistenceEngine, PersistenceError } from '../packages/session/s
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
 import { saveExecution, readExecution, readExecutionFromStore } from '../packages/session/src/execution-archive.mjs';
-import { createExecutionCapture, sourceReferences } from '../packages/meeting/src/model-execution.mjs';
+import { createExecutionCapture, sourceReferences } from '../packages/observability/src/model-execution.mjs';
 
 async function setup(t) {
   let unknown = false;

@@ -1,10 +1,10 @@
-import { documentBriefs } from '../packages/meeting/src/standing-brief.mjs';
+import { documentBriefs } from '../packages/knowledge/src/standing-brief.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeetingMaterials } from '../packages/meeting/src/meeting-materials.mjs';
-import { MeetingDocumentReader, documentReference } from '../packages/meeting/src/meeting-documents.mjs';
-import { collectMeetingContext, collectSharedHistory } from '../packages/meeting/src/meeting-context-collector.mjs';
-import { requestsExternalKnowledge, useMeetingDocuments } from '../packages/meeting/src/source-policy.mjs';
+import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
+import { MeetingDocumentReader, documentReference } from '../packages/knowledge/src/meeting-documents.mjs';
+import { collectMeetingContext, collectSharedHistory } from '../packages/feishu/src/meeting-context-collector.mjs';
+import { requestsExternalKnowledge, useMeetingDocuments } from '../packages/knowledge/src/source-policy.mjs';
 const id = '7700000000000000104',
   no = '100000010';
 const next = () => new Promise((r) => setImmediate(r));

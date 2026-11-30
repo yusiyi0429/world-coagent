@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@nexus/meeting": "*",
-    "@nexus/session": "*",
     "@nexus/config": "*",
+    "@nexus/dialogue": "*",
+    "@nexus/knowledge": "*",
+    "@nexus/meeting": "*",
+    "@nexus/observability": "*",
+    "@nexus/session": "*",
+    "@nexus/world": "*",
     "ws": "8.22.0"
   }
 }

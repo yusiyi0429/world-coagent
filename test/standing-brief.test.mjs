@@ -11,9 +11,9 @@ import {
   renderBrief,
   meetingQuestions,
   sourceLabel,
-} from '../packages/meeting/src/standing-brief.mjs';
-import { buildRagPack, buildBriefing, fromWorld } from '../packages/meeting/src/briefing.mjs';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+} from '../packages/knowledge/src/standing-brief.mjs';
+import { buildRagPack, buildBriefing, fromWorld } from '../packages/knowledge/src/briefing.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 
 const id = (n) => String(n).padStart(8, '0') + '-0000-4000-8000-000000000000';
 const AGENTS = 'd0000000-0000-4000-8000-000000000001',
@@ -425,7 +425,7 @@ test('spoken names with spaces or other casing still match ontology names', asyn
 });
 
 test('charts get the full unit and Mission listing from the brief', async () => {
-  const { briefSource } = await import('../packages/meeting/src/standing-brief.mjs');
+  const { briefSource } = await import('../packages/knowledge/src/standing-brief.mjs');
   const brief = await buildStandingBrief({ world: fakeWorld(), topic: '复盘', budget: 300 });
   const src = briefSource(brief);
   assert.match(src.text, /Mission 共 3 个/);
@@ -450,7 +450,7 @@ test('live snapshot snippets are labeled as snapshots, still count as company ev
   assert.equal(pack.at(-1).content, '有', 'a snapshot counts as company evidence');
   // The rule not to call a snapshot ontology is in the persona now.
   assert.match(
-    readFileSync(new URL('../packages/meeting/src/persona/fast.md', import.meta.url), 'utf8'),
+    readFileSync(new URL('../packages/dialogue/src/persona/fast.md', import.meta.url), 'utf8'),
     /快照是负责人记的进展，未确认：就叫快照，不说成"本体里显示"/,
   );
 });

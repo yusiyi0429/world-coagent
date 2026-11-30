@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
 import { createPersistenceEngine } from '../packages/session/src/persistence.mjs';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { isPttHeld, useRealtime } from './helpers/fast-slow-internals.mjs';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const response = () =>

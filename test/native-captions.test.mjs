@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NativeCaptions } from '../packages/meeting/src/native-captions.mjs';
+import { NativeCaptions } from '../packages/feishu/src/native-captions.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { VoiceLoop } from '../packages/meeting/src/voice-loop.mjs';
+import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';
 const id = '7700000000000000102',
   no = '100000008';
 function setup(t) {
@@ -140,7 +140,7 @@ test('dual input recovers missed captions without losing boundary, duplicating o
   assert.equal(s.loop.metrics.questions, 0);
 });
 
-import { contextOnlyLoop } from '../packages/meeting/src/native-captions.mjs';
+import { contextOnlyLoop } from '../packages/feishu/src/native-captions.mjs';
 test('fast/slow context loop accepts caption batches, keeps speaker names, and survives outages', (t) => {
   let now = 1792124000000;
   const store = new MeetingStore();

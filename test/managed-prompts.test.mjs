@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LangfuseClient } from '@langfuse/client';
-import { createManagedPrompts } from '../packages/meeting/src/managed-prompts.mjs';
+import { createManagedPrompts } from '../packages/observability/src/managed-prompts.mjs';
 
 const config = {
   NEXUS_LANGFUSE_PROMPTS: 'true',

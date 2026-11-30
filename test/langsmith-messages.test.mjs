@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TurnTracer } from '../packages/meeting/src/langsmith-trace.mjs';
+import { TurnTracer } from '../packages/observability/src/langsmith-trace.mjs';
 
 class Run {
   constructor(spec) {

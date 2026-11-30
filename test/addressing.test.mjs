@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AddressedTurns } from '../packages/meeting/src/addressing.mjs';
+import { AddressedTurns } from '../packages/dialogue/src/addressing.mjs';
 const event = (id, text, extra = {}) => ({
   id,
   type: 'transcript.entry',

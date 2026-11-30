@@ -1,5 +1,5 @@
 import { digest, executeEffectOnce, effectDiagnostics } from './queue.mjs';
-import { nexusMeetingIdentity } from '@nexus/meeting/meeting-identity.mjs';
+import { nexusMeetingIdentity } from '@nexus/feishu/meeting-identity.mjs';
 const fail = (code) => Object.assign(Error(code), { code });
 export function createMinutesNotificationAdapter({ cli }) {
   const call = async (args, signal) => {

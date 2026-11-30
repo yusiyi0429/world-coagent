@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { finishSpokenAnswer, useRealtime } from './helpers/fast-slow-internals.mjs';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { fastslowRecordedEventTypes } from '../packages/meeting/src/fastslow-event-policy.mjs';
+import { fastslowRecordedEventTypes } from '../packages/dialogue/src/fastslow-event-policy.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
 

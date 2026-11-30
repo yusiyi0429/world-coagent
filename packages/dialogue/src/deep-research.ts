@@ -1,5 +1,5 @@
-import { meetingInfoOf, preferCaptions, recentTranscriptText } from '../briefing.mjs';
-import { deepAsk, deepSummary } from '../deep-think.mjs';
+import { meetingInfoOf, preferCaptions, recentTranscriptText } from '@nexus/knowledge/briefing.mjs';
+import { deepAsk, deepSummary } from './deep-think.mjs';
 
 type Sources = unknown[];
 type TranscriptEntry = Record<string, unknown>;

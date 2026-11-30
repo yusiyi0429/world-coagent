@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { MeetingStore } from '../../packages/session/src/store.mjs';
 import { MeetingSession } from '../../packages/session/src/session.mjs';
 import { readExecutionFromStore } from '../../packages/session/src/execution-archive.mjs';
-import { FastSlowAgent } from '../../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../../packages/dialogue/src/fast-slow.mjs';
 import { useRealtime } from '../helpers/fast-slow-internals.mjs';
-import { createSlowBrain } from '../../packages/meeting/src/slow-brain.mjs';
-import { validateMeetingInput } from '../../packages/meeting/src/input-scope.mjs';
-import { fastslowRecordedEventTypes } from '../../packages/meeting/src/fastslow-event-policy.mjs';
+import { createSlowBrain } from '../../packages/dialogue/src/slow-brain.mjs';
+import { validateMeetingInput } from '../../packages/knowledge/src/input-scope.mjs';
+import { fastslowRecordedEventTypes } from '../../packages/dialogue/src/fastslow-event-policy.mjs';
 
 const input = JSON.parse(readFileSync(0, 'utf8'));
 let externalCalls = 0;

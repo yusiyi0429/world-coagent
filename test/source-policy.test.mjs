@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestsKnowledge } from '../packages/meeting/src/source-policy.mjs';
+import { requestsKnowledge } from '../packages/knowledge/src/source-policy.mjs';
 test('ordinary company and meeting questions never opt into knowledge documents', () => {
   for (const question of [
     '公司当前短期战略重点是什么？',

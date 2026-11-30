@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
-import { FastSlowAgent, sessionConfig } from '../packages/meeting/src/fast-slow.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
+import { FastSlowAgent, sessionConfig } from '../packages/dialogue/src/fast-slow.mjs';
 import { useRealtime } from './helpers/fast-slow-internals.mjs';
 import {
   RealtimeDialog,
@@ -10,8 +10,8 @@ import {
   ServerEvent,
   decodeFrame,
   encodeFrame,
-} from '../packages/meeting/src/realtime-dialog.mjs';
-import { createTracer as createFuse } from '../packages/meeting/src/langfuse-trace.mjs';
+} from '../packages/dialogue/src/realtime-dialog.mjs';
+import { createTracer as createFuse } from '../packages/observability/src/langfuse-trace.mjs';
 
 const output = JSON.stringify({ supplement: true, speech: '公开合成回答', chat: '' });
 const answer = (model) =>

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
-import { createDeepThinker } from '../packages/meeting/src/deep-think.mjs';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { createDeepThinker } from '../packages/dialogue/src/deep-think.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { earlierSummary, updateEarlierSummary } from './helpers/fast-slow-internals.mjs';
-import { createInputControls } from '../packages/meeting/src/input-controls.mjs';
+import { createInputControls } from '../packages/dialogue/src/input-controls.mjs';
 
 test('same-context process recreation does not silently restore temporary material overrides', () => {
   const getScope = () => ({ meetingId: 'synthetic', contextId: 'synthetic-context' });

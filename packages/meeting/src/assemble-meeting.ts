@@ -1,24 +1,24 @@
 import { isIP } from 'node:net';
 import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
-import { AnswerEvidenceRegion } from './answer-evidence.mjs';
-import { AuricleVad } from './auricle-vad.mjs';
-import { MeetingBoard } from './board.mjs';
-import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from './correction.mjs';
-import { chatConfig, createChatClient, createDeepThinker } from './deep-think.mjs';
-import { FastSlowAgent } from './fast-slow.mjs';
-import { createFastReadiness } from './fast-readiness.mjs';
-import { createInputControls } from './input-controls.mjs';
-import { createTracer as createLangfuseTracer } from './langfuse-trace.mjs';
-import { createTracer } from './langsmith-trace.mjs';
-import { createManagedPrompts } from './managed-prompts.mjs';
-import type { ModelGuard } from './redaction.mjs';
+import { AnswerEvidenceRegion } from '@nexus/dialogue/answer-evidence.mjs';
+import { AuricleVad } from '@nexus/dialogue/auricle-vad.mjs';
+import { MeetingBoard } from '@nexus/dialogue/board.mjs';
+import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.mjs';
+import { chatConfig, createChatClient, createDeepThinker } from '@nexus/dialogue/deep-think.mjs';
+import { FastSlowAgent } from '@nexus/dialogue/fast-slow.mjs';
+import { createFastReadiness } from '@nexus/dialogue/fast-readiness.mjs';
+import { createInputControls } from '@nexus/dialogue/input-controls.mjs';
+import { createTracer as createLangfuseTracer } from '@nexus/observability/langfuse-trace.mjs';
+import { createTracer } from '@nexus/observability/langsmith-trace.mjs';
+import { createManagedPrompts } from '@nexus/observability/managed-prompts.mjs';
+import type { ModelGuard } from '@nexus/dialogue/redaction.mjs';
 import {
   createEarlierSummarizer,
   createSlowBrain,
   createVisualGen,
   parseDeepWriter,
   slowModelDefault,
-} from './slow-brain.mjs';
+} from '@nexus/dialogue/slow-brain.mjs';
 
 type Config = Record<string, string | undefined>;
 type UntypedJs = any;

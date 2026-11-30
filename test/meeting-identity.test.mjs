@@ -4,7 +4,7 @@ import {
   createNexusMeetingCli,
   nexusMeetingEnvironment,
   nexusMeetingIdentity,
-} from '../packages/meeting/src/meeting-identity.mjs';
+} from '../packages/feishu/src/meeting-identity.mjs';
 const expected = nexusMeetingIdentity;
 const readIdentity = async () => JSON.stringify({ appId: expected.appId, openId: expected.openId });
 const read = ['vc', '+meeting-list-active', '--as', 'user'];

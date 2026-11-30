@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorldReader } from '../packages/session/src/world.mjs';
 import { createWorldClient } from '../packages/world/src/client.ts';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import {
   interceptQuestionWindow,
   settlePreparedSpeech,

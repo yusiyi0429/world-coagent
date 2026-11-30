@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTracer as createSmith } from '../packages/meeting/src/langsmith-trace.mjs';
-import { createTracer as createFuse } from '../packages/meeting/src/langfuse-trace.mjs';
+import { createTracer as createSmith } from '../packages/observability/src/langsmith-trace.mjs';
+import { createTracer as createFuse } from '../packages/observability/src/langfuse-trace.mjs';
 
 const callId = '10000000-0000-4000-8000-000000000005';
 const record = {

@@ -9,11 +9,11 @@ import {
   preferCaptions,
   silenceNote,
   responsibilityQuotes,
-} from './briefing.mjs';
-import { briefAgeSec, briefSource } from './standing-brief.mjs';
+} from '@nexus/knowledge/briefing.mjs';
+import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.mjs';
 import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';
-import { correctTerms } from './glossary.mjs';
+import { correctTerms } from '@nexus/knowledge/glossary.mjs';
 import { personaPrompt } from './persona.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
 import { abortable } from '@nexus/session/abortable.mjs';
@@ -155,15 +155,15 @@ export const baseSpeakingStyle =
   '成熟、沉稳、有分量的男性同事。结论先行，句子短，一句一个意思，有分量不啰嗦，口语化，不念稿，不刻意热情。';
 
 import { selectDialogue } from './model-dialogue.mjs';
-import { sourceReferences } from './model-execution.mjs';
-import { DeepResearch } from './dialogue/deep-research.ts';
-import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
-import { SlowQueue } from './dialogue/slow-queue.ts';
-import { Interruption } from './dialogue/interruption.ts';
-import { PlayedRecord } from './dialogue/played-record.ts';
-import { AudioCapture } from './dialogue/audio-capture.ts';
-import { Prefetch } from './dialogue/prefetch.ts';
-import { QuestionIntake, defaultWakeNames, handInvitation, micCheckFragment } from './dialogue/question-intake.ts';
+import { sourceReferences } from '@nexus/observability/model-execution.mjs';
+import { DeepResearch } from './deep-research.ts';
+import { FactCorrection, correctionVersion } from './fact-correction.ts';
+import { SlowQueue } from './slow-queue.ts';
+import { Interruption } from './interruption.ts';
+import { PlayedRecord } from './played-record.ts';
+import { AudioCapture } from './audio-capture.ts';
+import { Prefetch } from './prefetch.ts';
+import { QuestionIntake, defaultWakeNames, handInvitation, micCheckFragment } from './question-intake.ts';
 
 export class FastSlowAgent {
   constructor({

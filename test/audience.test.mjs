@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeetingAudience } from '../packages/meeting/src/audience.mjs';
+import { MeetingAudience } from '../packages/feishu/src/audience.mjs';
 const id = '7700000000000000103',
   no = '100000004';
 const ids = ['ou_00000000000000000000000000000002', 'ou_00000000000000000000000000000001'];
@@ -75,7 +75,7 @@ test('roster IDs from the old application cannot renew the Nexus-application aud
   assert.equal(a.valid, false);
 });
 
-import { OpenAudience } from '../packages/meeting/src/audience.mjs';
+import { OpenAudience } from '../packages/feishu/src/audience.mjs';
 test('fast/slow audience is open by default and survives missing roster reads', () => {
   let now = 10000;
   const a = new OpenAudience({ meetingId: id, meetingNo: no, clock: () => now });

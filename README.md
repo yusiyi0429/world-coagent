@@ -47,9 +47,13 @@ npm run smoke:live -- --voice
 
 | Workspace | 职责 | 主要依赖 |
 | --- | --- | --- |
-| `apps/local` | HTTP/WebSocket 测试台、浏览器收音与播放、离线夹具 | meeting、session、config |
-| `apps/feishu` | 原会中快慢脑运行入口、原生字幕和名单中继启动器 | meeting、session、config |
-| `packages/meeting` | FastSlowAgent、实时对话、审核、慢思考、打断、资料与画面 | session、ws、langsmith |
+| `apps/local` | HTTP/WebSocket 测试台、浏览器收音与播放、离线夹具 | meeting、dialogue、knowledge、session、config |
+| `apps/feishu` | 原会中快慢脑运行入口、原生字幕和名单中继启动器 | meeting、dialogue、knowledge、feishu、session、config |
+| `packages/meeting` | 两个入口共用的会中装配函数 | dialogue、observability、session |
+| `packages/dialogue` | FastSlowAgent、实时对话、慢思考、打断、纠正、人设提示词 | knowledge、observability、session、ws |
+| `packages/knowledge` | 常驻简报、资料包、术语与热词、会议材料与附件 | pdfjs-dist、fflate、saxes |
+| `packages/feishu` | 音频、字幕、名单与中继、会议身份、摄像头与自动入会扩展 | knowledge、session |
+| `packages/observability` | LangSmith、Langfuse、轮次追踪、模型执行记录、Prompt 管理 | langsmith、@langfuse/*、@opentelemetry/sdk-node |
 | `packages/session` | MeetingSession、内存投影存储、持久化引擎、ASR/TTS、WorldReader | ws、Node 标准库 |
 | `packages/config` | 根目录 `.env` 解析和必需字段检查 | Node 标准库 |
 
@@ -126,4 +130,4 @@ npm run relay:roster -- <meeting_id> <meeting_no>
 
 ## 许可证
 
-本仓库以 [MIT 许可证](LICENSE) 发布。`packages/meeting/src/vendor/` 下打包的第三方代码和模型资源沿用各自的许可证，见该目录里的许可文件。
+本仓库以 [MIT 许可证](LICENSE) 发布。`packages/dialogue/src/vendor/` 下打包的第三方代码和模型资源沿用各自的许可证，见该目录里的许可文件。

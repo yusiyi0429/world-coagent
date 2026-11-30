@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NativeEventCursor } from '../packages/meeting/src/native-cursor.mjs';
+import { NativeEventCursor } from '../packages/feishu/src/native-cursor.mjs';
 
 test('native polling retains the final cursor for newly published captions and late revisions', () => {
   const cursor = new NativeEventCursor('7700000000000000103', 1792132000000);

@@ -1,4 +1,4 @@
-import { spokenChars } from '../barge-in.mjs';
+import { spokenChars } from './barge-in.mjs';
 
 type SegmentKey = number | 'latest';
 

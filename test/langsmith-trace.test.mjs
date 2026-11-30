@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { RunTree } from 'langsmith';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 import {
   TurnTracer,
   createTracer,
@@ -11,7 +11,7 @@ import {
   uuid7,
   usageMetadata,
   modelRun,
-} from '../packages/meeting/src/langsmith-trace.mjs';
+} from '../packages/observability/src/langsmith-trace.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const allowed = new Set(['thread_id', 'logical_turn_id', 'attempt', 'scope', 'anon_user_id', 'agent_role']);

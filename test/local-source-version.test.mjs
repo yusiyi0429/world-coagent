@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
-import { readinessDecision } from '../packages/meeting/src/fast-readiness.mjs';
-import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
+import { readinessDecision } from '../packages/dialogue/src/fast-readiness.mjs';
+import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 
 test('local HTTP entry rejects changed source evidence and removes its prior assistant history', {
   timeout: 5000,

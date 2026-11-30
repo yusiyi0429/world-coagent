@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
-import { AuricleVad, HOP, FRAME_LEN } from '../packages/meeting/src/auricle-vad.mjs';
-import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/meeting/src/barge-in.mjs';
-import { StreamPlayer } from '../packages/meeting/src/stream-player.mjs';
-import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { AuricleVad, HOP, FRAME_LEN } from '../packages/dialogue/src/auricle-vad.mjs';
+import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/dialogue/src/barge-in.mjs';
+import { StreamPlayer } from '../packages/feishu/src/stream-player.mjs';
+import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { openQuestionWindow } from './helpers/fast-slow-internals.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

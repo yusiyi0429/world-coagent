@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { glossaryNote } from './glossary.mjs';
+import { glossaryNote } from '@nexus/knowledge/glossary.mjs';
 
 // One Nexus, three ways of answering (user 10-26): the persona core (who it is, the company's stance, tone, hard
 // rules) is shared; each mode adds only its own "how to answer". The files are read when a prompt is built, so an

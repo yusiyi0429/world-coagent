@@ -1,4 +1,4 @@
-import { fillerOnly } from '../barge-in.mjs';
+import { fillerOnly } from './barge-in.mjs';
 import type { AudioCapture, AudioSink } from './audio-capture.ts';
 import type { Prefetch } from './prefetch.ts';
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSlowBrain } from '@nexus/meeting/slow-brain.mjs';
+import { createSlowBrain } from '@nexus/dialogue/slow-brain.mjs';
 
 const queries = ['企业 Agent 会议应用', '企业 Agent 质量评测', '企业 Agent 持续记忆'];
 const textResponse = (text) => ({ output: [{ type: 'message', content: [{ type: 'output_text', text }] }] });

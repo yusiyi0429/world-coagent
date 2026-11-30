@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
-import { MeetingDocumentReader } from '../packages/meeting/src/meeting-documents.mjs';
-import { MeetingMaterials } from '../packages/meeting/src/meeting-materials.mjs';
-import { buildStandingBrief } from '../packages/meeting/src/standing-brief.mjs';
+import { MeetingDocumentReader } from '../packages/knowledge/src/meeting-documents.mjs';
+import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
+import { buildStandingBrief } from '../packages/knowledge/src/standing-brief.mjs';
 
 const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const makeDocx = (value) =>
@@ -75,7 +75,7 @@ test('attachment reader rejects unbound or unsupported files before downloading'
   }
 });
 
-import { extractAttachmentText } from '../packages/meeting/src/meeting-attachment-text.mjs';
+import { extractAttachmentText } from '../packages/knowledge/src/meeting-attachment-text.mjs';
 
 test('PowerPoint retains slide positions and never substitutes a filename for empty content', async () => {
   const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';

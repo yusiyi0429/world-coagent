@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRoomWatch } from '@nexus/meeting/room-watch.mjs';
+import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';
 
 function fixture({ wasReminded } = {}) {
   const deliveries = [];
