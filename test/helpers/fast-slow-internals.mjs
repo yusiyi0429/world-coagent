@@ -53,11 +53,11 @@ export function interceptQuestionWindow(agent, openWindow) {
 }
 
 export function prefetchedRetrieval(agent) {
-  return agent.prefetched;
+  return agent.prefetch.lookup;
 }
 
 export function replacePrefetchedRetrieval(agent, prefetched) {
-  agent.prefetched = prefetched;
+  agent.prefetch.lookup = prefetched;
 }
 
 export function interject(agent, segment) {

@@ -224,6 +224,7 @@ import { SlowQueue } from './dialogue/slow-queue.ts';
 import { Interruption } from './dialogue/interruption.ts';
 import { PlayedRecord } from './dialogue/played-record.ts';
 import { AudioCapture } from './dialogue/audio-capture.ts';
+import { Prefetch } from './dialogue/prefetch.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -458,6 +459,14 @@ export class FastSlowAgent {
       ducks: 0,
       bargeIns: 0,
     };
+    this.prefetch = new Prefetch({
+      setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+      clearTimeout: (timer) => this.timers.clearTimeout(timer),
+      blocked: () => Boolean(this.slowQueue.raisedItem()) || this.calledTurnPending(),
+      companyAvailable: () => this.companyAvailable(),
+      retrieve: (query, options) => this.retrieve(query, options),
+      query: (text) => this.stripWake(text),
+    });
     this.played = new PlayedRecord({
       clock: () => this.clock(),
       emit: (type, payload) => this.emit(type, payload),
@@ -807,11 +816,10 @@ export class FastSlowAgent {
     this.continuationPrefix = null;
     this.mergeCount = 0;
     this.graceUntil = 0;
-    for (const timer of [this.pttTimer, this.pendingTimer, this.graceTimer, this.prefetchTimer]) {
+    for (const timer of [this.pttTimer, this.pendingTimer, this.graceTimer]) {
       this.timers.clearTimeout(timer);
     }
-    this.prefetched?.controller?.abort();
-    this.prefetched = null;
+    this.prefetch.abort();
     if (this.feeding) this.closeWindow(reason);
   }
   // ---------- meeting audio ----------
@@ -1030,28 +1038,7 @@ export class FastSlowAgent {
     if (this.byButton() && !this.pttHeld) this.onBoard({ question: text });
     else this.onBoard({ phase: 'hearing', label: this.byButton() ? '可以说了' : '在听', question: text });
     // Speculative retrieval while the person is still talking.
-    this.timers.clearTimeout(this.prefetchTimer);
-    if (!this.slowQueue.raisedItem() && !this.calledTurnPending())
-      this.prefetchTimer = this.timers.setTimeout(() => this.prefetch(text), 350);
-  }
-  prefetch(text) {
-    if (this.slowQueue.raisedItem() || this.calledTurnPending()) return;
-    if (!this.companyAvailable()) return;
-    const query = this.stripWake(text);
-    if (!query || this.prefetched?.query === query) return;
-    const controller = new AbortController();
-    const lookup = { query, controller, checkingWorld: false };
-    lookup.promise = this.retrieve(query, {
-      signal: controller.signal,
-      onWorldLookup: () => {
-        lookup.checkingWorld = true;
-      },
-    })
-      .catch(() => [])
-      .finally(() => {
-        lookup.checkingWorld = false;
-      });
-    this.prefetched = lookup;
+    this.prefetch.schedule(text);
   }
   stripWake(text) {
     return String(text).replace(this.leadingName, '').trim();
@@ -1237,26 +1224,26 @@ export class FastSlowAgent {
       this.emit('answer.receipt_requested', { answerId: turn.id, path: 'parallel_summary' });
       this.watchFirstAudio(turn);
       turn.receiptPending = this.playControlledReceipt(turn);
-      this.timers.clearTimeout(this.prefetchTimer);
+      this.prefetch.cancelTimer();
     }
     const companyAvailable = this.companyAvailable();
-    const prefetch = this.prefetched;
+    const prefetchedLookup = this.prefetch.lookup;
     let sources = [],
       retrieval = null;
     if (companyAvailable) {
       const started = this.clock();
       const prefetched = Boolean(
-        this.prefetched &&
-          this.similar(this.prefetched.query, body) &&
-          requestedPeriod(this.prefetched.query, { at: asrEndedAt }) === questionPeriod,
+        this.prefetch.lookup &&
+          this.similar(this.prefetch.lookup.query, body) &&
+          requestedPeriod(this.prefetch.lookup.query, { at: asrEndedAt }) === questionPeriod,
       );
       const showWorld = () => {
         if (this.turn === turn && !turn.done && !turn.cancelled && !turn.superseded && !this.pttWindow) {
           this.onBoard({ phase: 'retrieving', label: '正在查公司本体' });
         }
       };
-      if (prefetched && this.prefetched.checkingWorld) showWorld();
-      const pending = prefetched ? this.prefetched.promise : this.retrieve(body, { onWorldLookup: showWorld });
+      if (prefetched && this.prefetch.lookup.checkingWorld) showWorld();
+      const pending = prefetched ? this.prefetch.lookup.promise : this.retrieve(body, { onWorldLookup: showWorld });
       // Counting questions ("有哪些 / 几个") wait longer: the Mission list is slow to read and a missed one is a
       // wrong answer (10-28: 0 sources after 1.5 s, two of three Missions reported).
       const limit = this.fastReadiness
@@ -1281,7 +1268,7 @@ export class FastSlowAgent {
         ]);
     }
     if (this.turn !== turn || (turn.done && !earlyReceipt) || turn.cancelled || turn.superseded) return;
-    if (this.prefetched === prefetch) this.prefetched = null;
+    this.prefetch.release(prefetchedLookup);
     if (!earlyReceipt || !this.speaking) this.onBoard({ phase: 'thinking', label: '正在思考' });
     const entries = this.transcript();
     if (this.fastReadiness) {
