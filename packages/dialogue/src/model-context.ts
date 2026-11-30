@@ -2,7 +2,35 @@ import { createHash } from 'node:crypto';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 import { fromWorld, activeAnticipated, formatAnticipated } from '@nexus/knowledge/briefing.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
-const hash = (text) => createHash('sha256').update(String(text)).digest('hex');
+import type { Anticipated } from '@nexus/knowledge/briefing.ts';
+import type { Source } from '@nexus/knowledge/types.ts';
+import type { InputControlState } from './input-controls.ts';
+import type { MessageWindow } from './model-dialogue.ts';
+import type { WebResearch } from './web-search.ts';
+
+type Metadata = { origin?: string; headerNote?: string; [field: string]: unknown };
+
+export type ContextBlock = Metadata & {
+  id: string;
+  kind: string;
+  title: string;
+  origin: string;
+  inputChars: number;
+  text: string;
+};
+
+type Omission = { kind: string; reason: string; [field: string]: unknown };
+
+export type ModelContext = {
+  blocks: ContextBlock[];
+  omissions: Omission[];
+  selectedSources: Source[];
+  input: string;
+};
+
+type RequestMessage = { content: string | { text: string }[] };
+
+const hash = (text: unknown) => createHash('sha256').update(String(text)).digest('hex');
 
 // 每个块保留材料身份；这里只装配原有合法输入，控制只能减少输入或替换本场简报。
 export function buildModelContext({
@@ -27,12 +55,34 @@ export function buildModelContext({
   redact = (text) => text,
   share = 1,
   lean = false,
-}) {
-  const blocks = [],
-    omissions = [];
+}: {
+  mode: string;
+  briefing?: string;
+  sources?: Source[];
+  transcript?: string;
+  earlier?: string;
+  research?: string | null;
+  fastAnswer?: string;
+  search?: WebResearch | null;
+  anticipated?: Anticipated[];
+  silence?: string;
+  deliveryHistory?: string;
+  messageWindow?: MessageWindow | null;
+  previousQuestion?: string;
+  interjection?: boolean;
+  initialAnswerPending?: boolean;
+  question?: string;
+  inputOrigins?: Record<string, unknown>;
+  control?: Readonly<Partial<InputControlState>>;
+  redact?: (text: string) => string;
+  share?: number;
+  lean?: boolean;
+}): ModelContext {
+  const blocks: ContextBlock[] = [],
+    omissions: Omission[] = [];
   const excluded = new Set(control.excluded ?? []);
   if (excluded.has('history')) omissions.push({ kind: 'history', reason: 'operator_excluded' });
-  const add = (kind, title, value, metadata = {}) => {
+  const add = (kind: string, title: string, value: unknown, metadata: Metadata = {}) => {
     const raw = redact(String(value ?? ''));
     if (excluded.has(kind) || (kind === 'source' && excluded.has('sources'))) {
       omissions.push({ kind, reason: 'operator_excluded', ...metadata, inputChars: raw.length });
@@ -180,9 +230,18 @@ export function buildModelContext({
 }
 
 // 位置和摘要来自已经组好的发送体；不在导出或读取时重新拼输入。
-export function locateInputComposition(request, context, { control, systemParts = [], persona, hasWindow }) {
+export function locateInputComposition(
+  request: { messages?: RequestMessage[]; input?: RequestMessage[]; system?: unknown },
+  context: ModelContext,
+  {
+    control,
+    systemParts = [],
+    persona,
+    hasWindow,
+  }: { control: unknown; systemParts?: unknown[]; persona: string; hasWindow: boolean },
+) {
   const field = request.messages ? 'messages' : 'input',
-    messages = request[field],
+    messages = request[field]!,
     messageIndex = messages.length - 1;
   const content = messages[messageIndex].content;
   let offset = 0;

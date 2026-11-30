@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { researchWeb } from './web-search.mjs';
+import { researchWeb } from './web-search.ts';
 import { buildDialogue, retainedDialogue } from './model-dialogue.ts';
 import { createExecutionCapture } from '@nexus/observability/model-execution.mjs';
-import { buildModelContext, locateInputComposition } from './model-context.mjs';
+import { buildModelContext, locateInputComposition } from './model-context.ts';
 import { checkedAnswerEvidence } from './answer-evidence.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
 import { countRedactions } from './redaction.ts';

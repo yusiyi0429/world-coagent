@@ -250,10 +250,10 @@ export class RealtimeDialog extends EventEmitter {
     this.socket.send(encodeFrame({ event, sessionId: this.sessionId, payload }));
   }
   pushAudio(pcm: Buffer) {
-    if (!this.ready || this.socket!.readyState !== WebSocket.OPEN) return false;
-    if (this.socket!.bufferedAmount > 640000)
+    if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) return false;
+    if (this.socket.bufferedAmount > 640000)
       throw Object.assign(Error('Realtime audio backlog'), { code: 'REALTIME_BACKLOG' });
-    this.socket!.send(
+    this.socket.send(
       encodeFrame({ event: ClientEvent.TaskRequest, sessionId: this.sessionId, payload: pcm, audio: true }),
     );
     return true;

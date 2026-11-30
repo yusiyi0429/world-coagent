@@ -12,7 +12,7 @@ import {
 } from '@nexus/knowledge/briefing.ts';
 import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.ts';
 import { ClientEvent } from './realtime-dialog.ts';
-import { BargeInDetector, spokenChars } from './barge-in.mjs';
+import { BargeInDetector, spokenChars } from './barge-in.ts';
 import { correctTerms } from '@nexus/knowledge/glossary.ts';
 import { personaPrompt } from './persona.ts';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';

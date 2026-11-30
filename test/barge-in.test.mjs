@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { AuricleVad, HOP, FRAME_LEN } from '../packages/dialogue/src/auricle-vad.ts';
-import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/dialogue/src/barge-in.mjs';
+import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/dialogue/src/barge-in.ts';
 import { StreamPlayer } from '../packages/feishu/src/stream-player.mjs';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { openQuestionWindow } from './helpers/fast-slow-internals.mjs';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
-import { createDeepThinker } from '../packages/dialogue/src/deep-think.mjs';
+import { createDeepThinker } from '../packages/dialogue/src/deep-think.ts';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { earlierSummary, updateEarlierSummary } from './helpers/fast-slow-internals.mjs';
 import { createInputControls } from '../packages/dialogue/src/input-controls.ts';

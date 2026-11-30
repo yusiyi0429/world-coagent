@@ -1,4 +1,51 @@
 import { personaPrompt } from './persona.ts';
+import type { CodedError, ModelTarget, Transport } from './types.ts';
+
+export type WebSource = {
+  id: string;
+  origin: string;
+  classification: string;
+  title: string;
+  url: string;
+  query: string;
+  siteName: string;
+  asOf: string;
+  retrievedAt: string;
+  text: string;
+};
+
+type SearchPlan = {
+  queries: string[];
+  model: string;
+  usage: unknown;
+  instructions: string;
+  input: string;
+};
+
+export type WebResearch = {
+  status: string;
+  queries: string[];
+  sources: WebSource[];
+  failures: { query?: string; code: string }[];
+  plan?: SearchPlan;
+  startedAt: number;
+  endedAt: number;
+};
+
+type ModelContent = { type?: string; text?: string };
+type PlanResponse = {
+  content?: ModelContent[];
+  output?: { type?: string; content?: ModelContent[] }[];
+  usage?: unknown;
+};
+type SearchPage = {
+  url: string;
+  name?: unknown;
+  summary?: unknown;
+  snippet?: unknown;
+  siteName?: unknown;
+  datePublished?: unknown;
+};
 
 export async function researchWeb({
   question,
@@ -13,11 +60,24 @@ export async function researchWeb({
   onLookup = () => {},
   planTimeoutMs = 12000,
   timeoutMs = 10000,
-}) {
+}: {
+  question: string;
+  signal?: AbortSignal;
+  target: ModelTarget;
+  fallbackTarget?: ModelTarget | null;
+  key: string;
+  apiKey: string;
+  modelTransport: Transport;
+  transport?: Transport;
+  redact?: (text: string) => string;
+  onLookup?: () => void;
+  planTimeoutMs?: number;
+  timeoutMs?: number;
+}): Promise<WebResearch> {
   signal?.throwIfAborted();
   const startedAt = Date.now();
-  let queries;
-  let plan;
+  let queries: string[];
+  let plan: SearchPlan;
   try {
     const options = {
       question: redact(question),
@@ -29,12 +89,13 @@ export async function researchWeb({
     };
     try {
       plan = await planQueries(options);
-    } catch (error) {
+    } catch (caught) {
+      const error = caught as CodedError;
       signal?.throwIfAborted();
       const retryable =
         error.name === 'TimeoutError' ||
         error.name === 'TypeError' ||
-        /^SEARCH_PLAN_HTTP_(408|429|5\d\d)$/.test(error.code);
+        /^SEARCH_PLAN_HTTP_(408|429|5\d\d)$/.test(String(error.code));
       if (!fallbackTarget || !retryable) throw error;
       plan = await planQueries({ ...options, target: fallbackTarget });
     }
@@ -45,7 +106,7 @@ export async function researchWeb({
       status: 'failed',
       queries: [],
       sources: [],
-      failures: [{ code: error.code || 'SEARCH_PLAN_FAILED' }],
+      failures: [{ code: (error as CodedError).code || 'SEARCH_PLAN_FAILED' }],
       startedAt,
       endedAt: Date.now(),
     };
@@ -55,8 +116,8 @@ export async function researchWeb({
     queries.map((query) => searchQuery({ query, apiKey, signal, transport, timeoutMs })),
   );
   signal?.throwIfAborted();
-  const sources = new Map();
-  const failures = [];
+  const sources = new Map<string, WebSource>();
+  const failures: WebResearch['failures'] = [];
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
       failures.push({ query: queries[index], code: result.reason?.code || 'WEB_SEARCH_FAILED' });
@@ -75,7 +136,21 @@ export async function researchWeb({
   };
 }
 
-async function planQueries({ question, signal, target, key, transport, timeoutMs }) {
+async function planQueries({
+  question,
+  signal,
+  target,
+  key,
+  transport,
+  timeoutMs,
+}: {
+  question: string;
+  signal?: AbortSignal;
+  target: ModelTarget;
+  key: string;
+  transport: Transport;
+  timeoutMs: number;
+}): Promise<SearchPlan> {
   const instructions = personaPrompt('search-query');
   const input = '当前日期：' + new Date().toISOString().slice(0, 10) + '\n本次问题：' + question;
   const body = target.claude
@@ -108,7 +183,7 @@ async function planQueries({ question, signal, target, key, transport, timeoutMs
   });
   if (!response.ok)
     throw Object.assign(Error('Search planning failed'), { code: 'SEARCH_PLAN_HTTP_' + response.status });
-  const data = await response.json();
+  const data = (await response.json()) as PlanResponse;
   const raw = target.claude
     ? (data.content || [])
         .filter((c) => c.type === 'text')
@@ -120,7 +195,7 @@ async function planQueries({ question, signal, target, key, transport, timeoutMs
         .filter((c) => c.type === 'output_text')
         .map((c) => c.text)
         .join('');
-  let value;
+  let value: { queries?: unknown } | null;
   try {
     value = JSON.parse(
       raw
@@ -143,7 +218,19 @@ async function planQueries({ question, signal, target, key, transport, timeoutMs
   return { queries: queries.map((q) => q.trim()), model: target.model, usage: data.usage ?? null, instructions, input };
 }
 
-async function searchQuery({ query, apiKey, signal, transport, timeoutMs }) {
+async function searchQuery({
+  query,
+  apiKey,
+  signal,
+  transport,
+  timeoutMs,
+}: {
+  query: string;
+  apiKey: string;
+  signal?: AbortSignal;
+  transport: Transport;
+  timeoutMs: number;
+}): Promise<WebSource[]> {
   const response = await transport('https://api.bocha.cn/v1/web-search', {
     method: 'POST',
     redirect: 'error',
@@ -152,14 +239,14 @@ async function searchQuery({ query, apiKey, signal, transport, timeoutMs }) {
     body: JSON.stringify({ query, freshness: 'noLimit', summary: true, count: 3 }),
   });
   if (!response.ok) throw Object.assign(Error('Web search failed'), { code: 'WEB_SEARCH_HTTP_' + response.status });
-  const result = await response.json();
+  const result = (await response.json()) as { code?: unknown; data?: { webPages?: { value?: SearchPage[] } } };
   const pages = result.data?.webPages?.value ?? [];
   if (result.code !== 200 || !result.data || !Array.isArray(pages)) {
     throw Object.assign(Error('Web search response invalid'), { code: 'WEB_SEARCH_RESPONSE_INVALID' });
   }
   const retrievedAt = new Date().toISOString();
   return pages.slice(0, 3).flatMap((page) => {
-    let url;
+    let url: URL;
     try {
       url = new URL(page.url);
       if (!['https:', 'http:'].includes(url.protocol)) return [];

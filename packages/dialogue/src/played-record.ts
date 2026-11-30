@@ -1,4 +1,4 @@
-import { heardText } from './barge-in.mjs';
+import { heardText } from './barge-in.ts';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 
 type Sources = unknown[];

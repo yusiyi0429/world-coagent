@@ -25,3 +25,9 @@ export type CreateAsr = (
     onGap?: (reason?: string) => void;
   },
 ) => AsrStream;
+
+export type ModelTarget = { model: string; claude: boolean; endpoint: URL };
+
+export type Transport = typeof fetch;
+
+export type CodedError = Error & { code?: string };
