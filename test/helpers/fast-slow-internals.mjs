@@ -66,7 +66,7 @@ export function interject(agent, segment) {
 }
 
 export function raiseCorrection(agent, correction) {
-  agent.raiseCorrection(correction);
+  return agent.raiseCorrection(correction);
 }
 
 export function postToChat(agent, job, text, reason) {
