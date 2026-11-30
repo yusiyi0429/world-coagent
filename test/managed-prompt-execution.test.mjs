@@ -10,7 +10,7 @@ import {
   ServerEvent,
   decodeFrame,
   encodeFrame,
-} from '../packages/dialogue/src/realtime-dialog.mjs';
+} from '../packages/dialogue/src/realtime-dialog.ts';
 import { createTracer as createFuse } from '../packages/observability/src/langfuse-trace.mjs';
 
 const output = JSON.stringify({ supplement: true, speech: '公开合成回答', chat: '' });

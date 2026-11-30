@@ -1,9 +1,9 @@
 import { abortable } from '@nexus/session/abortable.mjs';
 import { randomUUID } from 'node:crypto';
 import { ParticipantAsr } from '@nexus/session/speech.mjs';
-import { AddressedTurns, wakeNames, isBareWake } from './addressing.mjs';
+import { AddressedTurns, wakeNames, isBareWake } from './addressing.ts';
 import { QuestionFeedback } from './question-feedback.ts';
-import { ReceiptListener } from './receipt-listener.mjs';
+import { ReceiptListener } from './receipt-listener.ts';
 
 const active = new Set(['acknowledging', 'retrieving', 'reasoning', 'synthesizing', 'playing', 'reporting_failure']);
 export const pcmRms = (pcm) => {

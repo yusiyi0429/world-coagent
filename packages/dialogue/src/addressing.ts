@@ -1,9 +1,59 @@
-const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import type { TranscriptLine } from '@nexus/knowledge/types.ts';
+
+export type TranscriptEvent = {
+  id?: string;
+  type?: string;
+  payload?: TranscriptLine & { startMs: number; endMs: number };
+};
+
+type Part = { id: string; text: string; startMs?: number };
+type Anchor = { startMs: number; endMs: number };
+export type Seed = { text: string; startMs: number; endMs: number; final?: boolean };
+
+export type PendingQuestion = (
+  | { anchor: Anchor; queued: TranscriptEvent[] }
+  | { anchor?: undefined; queued?: undefined }
+) & {
+  speaker: string | null | undefined;
+  startedAt: number;
+  changedAt: number;
+  parts: Map<string, Part>;
+  phase: string;
+  acknowledgedAt?: number;
+  receiptAt?: number;
+  audioHeardAt?: number;
+  lastAudioEndMs?: number;
+  lastSpeechEndMs?: number;
+  sealedEndMs?: number;
+  checkedSignature?: string;
+  inputStartMs?: number;
+  seed?: Seed;
+};
+
+export type AddressIntent =
+  | {
+      kind:
+        | 'context'
+        | 'duplicate'
+        | 'busy'
+        | 'candidate'
+        | 'expired'
+        | 'later_context'
+        | 'awaiting_speaker'
+        | 'other_speaker';
+    }
+  | { kind: 'stop'; sourceId: string }
+  | { kind: 'listening' | 'wake'; text: string }
+  | { kind: 'question'; question: string; sourceIds: string[] }
+  | { kind: 'end_candidate'; question: string; signature: string; sourceIds: string[] }
+  | { kind: 'capture_failed'; reason: string };
+
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fillers = '(?:(?:你好|您好|好的|好|那个|诶|哎|嗨|嘿|请|麻烦|hi\\b|hey\\b|hello\\b)[，,、。!！\\s]*)*';
 const asking =
   /[?？]|什么|怎么|哪|是否|能不能|觉得|说说|看看|分析|回答|讲一下|解释|总结|帮我|判断|给.{0,5}建议|停一下|停止/;
 export const wakeNames = ['Nexus', 'Nex us', '奈克瑟斯', '奈克斯', '内克萨斯', '内克瑟斯', '奈克萨斯', '内克斯'];
-export function isBareWake(text, names = wakeNames) {
+export function isBareWake(text: unknown, names: string[] = wakeNames) {
   const source = String(text);
   if (
     new RegExp('^\\s*' + fillers + '(?:' + names.map(escape).join('|') + ')[，,、。:：!！?？\\s]*$', 'i').test(source)
@@ -18,7 +68,7 @@ export function isBareWake(text, names = wakeNames) {
   if (!/^(?:nex[a-z]{1,4}|[奈内耐乃][\u3400-\u9fff]{2,4})$/.test(bare)) return false;
   return names.some((name) => oneEdit(bare, name.replace(/\s/g, '').toLowerCase()));
 }
-function oneEdit(a, b) {
+function oneEdit(a: string, b: string) {
   a = a.toLowerCase();
   b = b.toLowerCase();
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -40,6 +90,25 @@ function oneEdit(a, b) {
 
 // Consumes already recorded transcripts; never decides to speak proactively.
 export class AddressedTurns {
+  declare address: RegExp;
+  declare names: string[];
+  declare anyName: RegExp;
+  declare tailName: RegExp;
+  declare requestName: RegExp;
+  declare clock: () => number;
+  declare settleMs: number;
+  declare maxQuestionMs: number;
+  declare deferWhileBusy: boolean;
+  declare twoStage: boolean;
+  declare wakeWaitMs: number;
+  declare speakerAware: boolean;
+  declare guardQuestionEnd: boolean;
+  declare quietMs: number;
+  declare precheckQuietMs: number;
+  declare pending: PendingQuestion | null;
+  declare lastVoiceAt: number;
+  declare roots: Map<string | undefined, string>;
+  declare handled: Set<string>;
   constructor({
     names = ['Nexus'],
     clock = Date.now,
@@ -52,6 +121,18 @@ export class AddressedTurns {
     guardQuestionEnd = false,
     quietMs = 3000,
     precheckQuietMs = 600,
+  }: {
+    names?: string[];
+    clock?: () => number;
+    settleMs?: number;
+    maxQuestionMs?: number;
+    deferWhileBusy?: boolean;
+    twoStage?: boolean;
+    wakeWaitMs?: number;
+    speakerAware?: boolean;
+    guardQuestionEnd?: boolean;
+    quietMs?: number;
+    precheckQuietMs?: number;
   } = {}) {
     if (!names.length || names.some((name) => typeof name !== 'string' || !name.trim() || name.length > 40))
       throw Error('Invalid wake names');
@@ -96,7 +177,7 @@ export class AddressedTurns {
       p.audioHeardAt = this.clock();
     }
   }
-  question(p = this.pending) {
+  question(p: PendingQuestion | null = this.pending) {
     return p
       ? [...p.parts.values()]
           .sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0))
@@ -105,10 +186,10 @@ export class AddressedTurns {
           .join('')
       : '';
   }
-  signature(p = this.pending) {
+  signature(p: PendingQuestion | null = this.pending) {
     return p ? String(p.changedAt) + ':' + String(p.lastAudioEndMs ?? '') + ':' + this.question(p) : '';
   }
-  boundaryReady(waitMs, stableMs) {
+  boundaryReady(waitMs: number, stableMs: number) {
     const p = this.pending,
       now = this.clock();
     if (!p || p.phase !== 'listening' || !this.question(p) || p.speaker === null || now - p.changedAt < stableMs)
@@ -119,14 +200,14 @@ export class AddressedTurns {
       !(
         this.speakerAware &&
         Number.isFinite(p.lastAudioEndMs) &&
-        p.lastSpeechEndMs < (p.sealedEndMs ?? p.lastAudioEndMs) - 2000
+        Number(p.lastSpeechEndMs) < (p.sealedEndMs ?? p.lastAudioEndMs) - 2000
       )
     );
   }
-  canAccept(signature) {
+  canAccept(signature: string) {
     return signature === this.signature() && this.boundaryReady(this.quietMs, this.settleMs);
   }
-  accept(signature) {
+  accept(signature: string) {
     const p = this.pending;
     if (!p || signature !== this.signature(p)) return null;
     const question = this.question(p);
@@ -141,7 +222,7 @@ export class AddressedTurns {
       p?.phase === 'listening' && this.clock() - (p.receiptAt ?? p.acknowledgedAt ?? p.startedAt) >= 15000,
     );
   }
-  arm({ startMs, endMs }) {
+  arm({ startMs, endMs }: Anchor) {
     if (!this.twoStage || this.pending || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs)
       return false;
     const now = this.clock();
@@ -163,7 +244,7 @@ export class AddressedTurns {
     this.pending.changedAt = this.clock();
     return true;
   }
-  candidate(source) {
+  candidate(source: string) {
     if (!asking.test(source) || source.length > 4000) return false;
     // A narrow ASR near-name form needs semantic confirmation, never a direct wake.
     // Ordinary Access/database discussions remain background context.
@@ -191,7 +272,14 @@ export class AddressedTurns {
     const tokens = source.match(/[a-zA-Z]{3,8}|[\u3400-\u9fff]{3,5}/g) || [];
     return tokens.some((token) => this.names.some((name) => oneEdit(token, name)));
   }
-  observe(event, { busy = false, confirmedQuestion = null, contextOnly = false } = {}) {
+  observe(
+    event: TranscriptEvent,
+    {
+      busy = false,
+      confirmedQuestion = null,
+      contextOnly = false,
+    }: { busy?: boolean; confirmedQuestion?: string | null; contextOnly?: boolean } = {},
+  ): AddressIntent {
     const p = event.payload;
     if (event.type !== 'transcript.entry' || !p?.final || !event.id) return { kind: 'context' };
     const root = this.roots.get(p.revisionOf) || p.revisionOf || event.id;
@@ -233,7 +321,7 @@ export class AddressedTurns {
     }
     if (busy)
       return this.candidate(source) && /停一下|停止|别说了/.test(source) ? { kind: 'candidate' } : { kind: 'busy' };
-    if (match && /^(?:昨天|之前|上次|以前|的|是|这个(?:产品|名字))/.test(body))
+    if (match && /^(?:昨天|之前|上次|以前|的|是|这个(?:产品|名字))/.test(String(body)))
       return { kind: this.candidate(source) ? 'candidate' : 'context' };
     const now = this.clock();
     if (this.pending && now - this.pending.startedAt > this.maxQuestionMs) {
@@ -271,7 +359,7 @@ export class AddressedTurns {
       // A short misrecognized name (e.g. Access) at this exact audio boundary
       // identifies the speaker but is not itself submitted as a question.
       if (body == null && !asking.test(source) && source.length <= 20) body = '';
-      const queued = this.pending.queued.splice(0).sort((a, b) => a.payload.startMs - b.payload.startMs);
+      const queued = this.pending.queued.splice(0).sort((a, b) => a.payload!.startMs - b.payload!.startMs);
       this.pending.parts.set(root, { id: event.id, text: body ?? source, startMs: p.startMs });
       this.pending.lastSpeechEndMs = p.endMs;
       for (const buffered of queued) this.observe(buffered);
@@ -312,7 +400,7 @@ export class AddressedTurns {
       text: [...this.pending.parts.values()].map((part) => part.text).join(''),
     };
   }
-  tick() {
+  tick(): AddressIntent | null {
     const p = this.pending;
     if (!p) return null;
     const now = this.clock();
@@ -343,7 +431,7 @@ export class AddressedTurns {
         this.speakerAware &&
         question &&
         Number.isFinite(p.lastAudioEndMs) &&
-        p.lastSpeechEndMs < p.lastAudioEndMs - 2000 &&
+        Number(p.lastSpeechEndMs) < p.lastAudioEndMs - 2000 &&
         now - Math.max(p.lastAudioEndMs, p.changedAt) > 25000
       ) {
         this.cancelPending();

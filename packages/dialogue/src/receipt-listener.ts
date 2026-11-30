@@ -1,9 +1,51 @@
 import { abortable } from '@nexus/session/abortable.mjs';
 import { randomUUID } from 'node:crypto';
+import type { PendingQuestion } from './addressing.ts';
+import type { AsrEntry, AsrStream, CreateAsr, Emit } from './types.ts';
+
+type Part = { text: string; startMs: number; endMs: number; final: boolean };
+type Receipt = {
+  audioEndMs: number;
+  origin: string;
+  question?: string;
+  transcriptAt?: number;
+  startMs?: number;
+  endMs?: number;
+};
+type Classify = (input: { question: string; signal: AbortSignal }) => Promise<{ complete?: unknown }>;
 
 // Short-lived post-wake ASR. In question mode it supplies the question only;
 // native captions remain the meeting history and speaker evidence.
 export class ReceiptListener {
+  declare speech: unknown;
+  declare createAsr: CreateAsr;
+  declare classify: Classify;
+  declare clock: () => number;
+  declare onReceipt: (capture: PendingQuestion, receipt: Receipt) => void;
+  declare onSpeech: (capture: PendingQuestion) => void;
+  declare onEvent: Emit;
+  declare questionMode: boolean;
+  declare onFailure: (capture: PendingQuestion | null, reason: string) => void;
+  declare quietMs: number;
+  declare precheckMs: number;
+  declare metrics: { windows: number; streams: number; checks: number; receipts: number; gaps: number };
+  declare epoch: number;
+  declare decision: AbortController | null;
+  declare stream: AsrStream | null;
+  declare capture: PendingQuestion | null;
+  declare parts: Map<string, Part>;
+  declare roots: Map<string | null | undefined, string>;
+  declare preroll: { pcm: Buffer; at: number }[];
+  declare lastVoice: number;
+  declare activityRunMs: number;
+  declare lastActivityAt: number;
+  declare voiceMs: number;
+  declare changedAt: number;
+  declare checked: string | null;
+  declare verdict: string | null;
+  declare sent: boolean;
+  declare failed: boolean;
+  declare checkFailures: number;
   constructor({
     speech,
     createAsr,
@@ -16,7 +58,19 @@ export class ReceiptListener {
     onFailure = () => {},
     quietMs = 3000,
     precheckMs = 150,
-  } = {}) {
+  }: {
+    speech: unknown;
+    createAsr: CreateAsr;
+    classify: Classify;
+    clock?: () => number;
+    onReceipt: (capture: PendingQuestion, receipt: Receipt) => void;
+    onSpeech?: (capture: PendingQuestion) => void;
+    onEvent?: Emit;
+    questionMode?: boolean;
+    onFailure?: (capture: PendingQuestion | null, reason: string) => void;
+    quietMs?: number;
+    precheckMs?: number;
+  }) {
     Object.assign(this, {
       speech,
       createAsr,
@@ -55,7 +109,7 @@ export class ReceiptListener {
     this.failed = false;
     this.checkFailures = 0;
   }
-  sync(capture) {
+  sync(capture: PendingQuestion | null) {
     if (capture === this.capture) return;
     this.clear();
     if (capture) {
@@ -77,14 +131,17 @@ export class ReceiptListener {
   signature() {
     return this.changedAt + ':' + this.lastVoice + ':' + this.question();
   }
-  result(entry, epoch) {
+  result(
+    entry: Pick<AsrEntry, 'startMs' | 'endMs' | 'text'> & { final?: boolean; revisionOf?: string | null },
+    epoch: number,
+  ) {
     if (epoch !== this.epoch || !this.capture || this.failed || this.sent) return { id: null };
     const { startMs, endMs, text, final, revisionOf } = entry;
     if (
       !Number.isFinite(startMs) ||
       !Number.isFinite(endMs) ||
       endMs < startMs ||
-      endMs <= (this.capture.inputStartMs ?? this.capture.acknowledgedAt + 150) ||
+      endMs <= (this.capture.inputStartMs ?? Number(this.capture.acknowledgedAt) + 150) ||
       endMs > this.clock() + 1000 ||
       typeof text !== 'string' ||
       !text.trim()
@@ -119,10 +176,10 @@ export class ReceiptListener {
     });
     if (this.questionMode) this.onFailure(this.capture, 'question_asr_failed');
   }
-  push(pcm, at, voiced) {
+  push(pcm: Buffer, at: number, voiced: boolean) {
     if (!this.capture || this.failed) return;
     const now = this.clock(),
-      after = this.capture.inputStartMs ?? this.capture.acknowledgedAt + 150,
+      after = this.capture.inputStartMs ?? Number(this.capture.acknowledgedAt) + 150,
       end = at + pcm.length / 32;
     if (end <= after) return;
     if (this.sent) {
@@ -180,7 +237,7 @@ export class ReceiptListener {
       this.fail();
     }
   }
-  ready(wait) {
+  ready(wait: number) {
     const p = [...this.parts.values()],
       now = this.clock();
     return (
@@ -244,8 +301,8 @@ export class ReceiptListener {
     this.decision = controller;
     this.metrics.checks++;
     this.onEvent('question.auxiliary_check_started', {});
-    void abortable((signal) => this.classify({ question, signal }), controller.signal, 8000)
-      .then((result) => {
+    void abortable((signal: AbortSignal) => this.classify({ question, signal }), controller.signal, 8000)
+      .then((result: { complete?: unknown }) => {
         if (
           controller.signal.aborted ||
           epoch !== this.epoch ||

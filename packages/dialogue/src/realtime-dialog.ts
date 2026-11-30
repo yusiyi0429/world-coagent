@@ -37,26 +37,43 @@ export const ServerEvent = {
   ChatEnded: 559,
   DialogCommonError: 599,
 };
+type Payload = Record<string, unknown>;
+
+export type DecodedFrame =
+  | { type: 'error'; code: number; message: string }
+  | { type: 'audio'; event: number | null; sessionId: string | null; audio: Buffer; payload?: undefined }
+  | { type: 'json'; event: number | null; sessionId: string | null; payload: Payload | null; audio?: undefined };
+
 const connectEvents = new Set([1, 2, 50, 51, 52]);
-const u32 = (n) => {
+const u32 = (n: number) => {
   const b = Buffer.alloc(4);
   b.writeUInt32BE(n >>> 0);
   return b;
 };
 
-export function encodeFrame({ event, sessionId, payload, audio = false }) {
-  const body = audio ? payload : Buffer.from(JSON.stringify(payload ?? {}));
+export function encodeFrame({
+  event,
+  sessionId,
+  payload,
+  audio = false,
+}: {
+  event: number;
+  sessionId?: string;
+  payload: unknown;
+  audio?: boolean;
+}) {
+  const body = audio ? (payload as Buffer) : Buffer.from(JSON.stringify(payload ?? {}));
   const header = Buffer.from([0x11, ((audio ? 0b0010 : 0b0001) << 4) | 0b0100, audio ? 0x00 : 0x10, 0x00]);
-  const parts = [header, u32(event)];
+  const parts: Buffer[] = [header, u32(event)];
   if (!connectEvents.has(event)) {
-    const id = Buffer.from(sessionId);
+    const id = Buffer.from(sessionId as string);
     parts.push(u32(id.length), id);
   }
   parts.push(u32(body.length), body);
   return Buffer.concat(parts);
 }
 
-export function decodeFrame(data) {
+export function decodeFrame(data: Uint8Array): DecodedFrame {
   const b = Buffer.from(data);
   if (b.length < 4) throw Error('Realtime frame too short');
   const type = b[1] >> 4,
@@ -75,12 +92,12 @@ export function decodeFrame(data) {
     return { type: 'error', code, message: String(message).slice(0, 400) };
   }
   if (flags & 0b0011) pos += 4;
-  let event = null;
+  let event: number | null = null;
   if (flags & 0b0100) {
     event = b.readUInt32BE(pos);
     pos += 4;
   }
-  let sessionId = null;
+  let sessionId: string | null = null;
   if (event !== null && !connectEvents.has(event)) {
     const size = b.readUInt32BE(pos);
     pos += 4;
@@ -98,7 +115,7 @@ export function decodeFrame(data) {
   pos += 4;
   const body = b.subarray(pos, pos + size);
   if (type === 0b1011) return { type: 'audio', event, sessionId, audio: body };
-  let payload = null;
+  let payload: Payload | null = null;
   if (serialization === 1 && body.length) {
     try {
       payload = JSON.parse(body.toString());
@@ -111,6 +128,21 @@ export function decodeFrame(data) {
 
 // One realtime session. Emits: started, asrInfo, asr, asrEnded, sentenceStart, audio, sentenceEnd, ttsEnded, chat, chatEnded, error, closed.
 export class RealtimeDialog extends EventEmitter {
+  declare appId: string | number | undefined;
+  declare accessKey: string | undefined;
+  declare apiKey: string | undefined;
+  declare url: string;
+  declare sessionConfig: unknown;
+  declare connectTimeoutMs: number;
+  declare WebSocketImpl: typeof WebSocket;
+  declare sessionId: string;
+  declare connectId: string;
+  declare ready: boolean;
+  declare closed: boolean;
+  declare logId: string | string[] | null;
+  declare socket: WebSocket | undefined;
+  declare failed: Error | undefined;
+  declare dialogId: unknown;
   constructor({
     appId,
     accessKey,
@@ -119,6 +151,14 @@ export class RealtimeDialog extends EventEmitter {
     session,
     connectTimeoutMs = 8000,
     WebSocketImpl = WebSocket,
+  }: {
+    appId?: string | number;
+    accessKey?: string;
+    apiKey?: string;
+    url?: string;
+    session?: unknown;
+    connectTimeoutMs?: number;
+    WebSocketImpl?: typeof WebSocket;
   } = {}) {
     super();
     Object.assign(this, { appId, accessKey, apiKey, url, sessionConfig: session, connectTimeoutMs, WebSocketImpl });
@@ -129,7 +169,7 @@ export class RealtimeDialog extends EventEmitter {
     this.logId = null;
   }
   headers() {
-    const h = {
+    const h: Record<string, string> = {
       'X-Api-Resource-Id': 'volc.speech.dialog',
       'X-Api-App-Key': 'PlgvMymc7f3tQnJ6',
       'X-Api-Connect-Id': this.connectId,
@@ -151,7 +191,7 @@ export class RealtimeDialog extends EventEmitter {
     });
     socket.on('unexpected-response', (req, res) => {
       let body = '';
-      res.on('data', (c) => {
+      res.on('data', (c: Buffer) => {
         body += c;
         if (body.length > 2000) res.destroy();
       });
@@ -198,44 +238,44 @@ export class RealtimeDialog extends EventEmitter {
     this.ready = true;
     return this;
   }
-  fail(error) {
+  fail(error: Error) {
     if (this.failed) return;
     this.failed = error;
     this.emit('failed', error);
     if (this.ready) this.emit('error', error);
     this.close();
   }
-  send(event, payload) {
+  send(event: number, payload: unknown) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) throw Error('Realtime socket not open');
     this.socket.send(encodeFrame({ event, sessionId: this.sessionId, payload }));
   }
-  pushAudio(pcm) {
-    if (!this.ready || this.socket.readyState !== WebSocket.OPEN) return false;
-    if (this.socket.bufferedAmount > 640000)
+  pushAudio(pcm: Buffer) {
+    if (!this.ready || this.socket!.readyState !== WebSocket.OPEN) return false;
+    if (this.socket!.bufferedAmount > 640000)
       throw Object.assign(Error('Realtime audio backlog'), { code: 'REALTIME_BACKLOG' });
-    this.socket.send(
+    this.socket!.send(
       encodeFrame({ event: ClientEvent.TaskRequest, sessionId: this.sessionId, payload: pcm, audio: true }),
     );
     return true;
   }
-  ragText(items) {
+  ragText(items: unknown) {
     this.send(ClientEvent.ChatRAGText, { external_rag: JSON.stringify(items) });
   }
-  ttsText(content, { start = true, end = true } = {}) {
+  ttsText(content: string, { start = true, end = true }: { start?: boolean; end?: boolean } = {}) {
     this.send(ClientEvent.ChatTTSText, { start, content, end });
   }
-  textQuery(content) {
+  textQuery(content: string) {
     this.send(ClientEvent.ChatTextQuery, { content });
   }
-  sayHello(content) {
+  sayHello(content: string) {
     this.send(ClientEvent.SayHello, { content });
   }
-  receive(data) {
-    let frame;
+  receive(data: WebSocket.RawData) {
+    let frame: DecodedFrame;
     try {
-      frame = decodeFrame(data);
+      frame = decodeFrame(data as Buffer);
     } catch (error) {
-      return this.fail(error);
+      return this.fail(error as Error);
     }
     if (frame.type === 'error')
       return this.fail(

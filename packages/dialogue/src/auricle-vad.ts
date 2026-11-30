@@ -20,8 +20,23 @@ const WINDOW = 512,
   LOG_FLOOR = 1e-6;
 const defaultWeights = new URL('./vendor/auricle/auricle_v1_16k.f32', import.meta.url);
 
-const hzToMel = (f) => 2595 * Math.log10(1 + f / 700),
-  melToHz = (m) => 700 * (10 ** (m / 2595) - 1);
+type Weights = {
+  mean: Float32Array;
+  std: Float32Array;
+  conv1W: Float32Array;
+  conv1B: Float32Array;
+  conv2W: Float32Array;
+  conv2B: Float32Array;
+  wIh: Float32Array[];
+  wHh: Float32Array[];
+  bIh: Float32Array[];
+  bHh: Float32Array[];
+  outW: Float32Array;
+  outB: number;
+};
+
+const hzToMel = (f: number) => 2595 * Math.log10(1 + f / 700),
+  melToHz = (m: number) => 700 * (10 ** (m / 2595) - 1);
 // Same construction as vadtrain.features.mel_filterbank, including its bin rounding and area normalisation.
 function melFilterbank() {
   const lo = hzToMel(20),
@@ -47,26 +62,26 @@ function melFilterbank() {
   return fb;
 }
 // (cout, cin, k) -> (cout, k, cin) so each tap is one contiguous dot product.
-function relayout(w, cout, cin) {
+function relayout(w: Float32Array, cout: number, cin: number) {
   const out = new Float32Array(cout * K * cin);
   for (let o = 0; o < cout; o++)
     for (let i = 0; i < cin; i++) for (let k = 0; k < K; k++) out[(o * K + k) * cin + i] = w[(o * cin + i) * K + k];
   return out;
 }
-const dot = (a, ao, b, n) => {
+const dot = (a: Float32Array, ao: number, b: Float32Array, n: number) => {
   let s = 0;
   for (let i = 0; i < n; i++) s += a[ao + i] * b[i];
   return s;
 };
-const sigmoid = (x) => 1 / (1 + Math.exp(-x));
-const cache = new Map();
-function loadWeights(path) {
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+const cache = new Map<string, Weights>();
+function loadWeights(path: string | URL): Weights {
   const key = String(path);
-  if (cache.has(key)) return cache.get(key);
+  if (cache.has(key)) return cache.get(key)!;
   const bytes = readFileSync(path);
   const all = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
   let cursor = 0;
-  const take = (n) => all.subarray(cursor, (cursor += n));
+  const take = (n: number) => all.subarray(cursor, (cursor += n));
   // WEIGHT_LAYOUT (vendor/auricle/auricle_v1_layout.json): mean, std, conv1 w+b, conv2 w+b,
   // GRU weight_ih l0 l1, weight_hh l0 l1, bias_ih l0 l1, bias_hh l0 l1 (gates r, z, n), out w+b.
   const w = {
@@ -98,7 +113,19 @@ const bitrev = Uint16Array.from({ length: WINDOW }, (_, i) => {
 });
 
 export class AuricleVad {
-  constructor({ weightsPath = defaultWeights } = {}) {
+  declare w: Weights;
+  declare re: Float32Array;
+  declare im: Float32Array;
+  declare power: Float32Array;
+  declare gi: Float32Array;
+  declare gh: Float32Array;
+  declare x: Float32Array;
+  declare prev: Float32Array;
+  declare primed: boolean;
+  declare hist1: Float32Array[];
+  declare hist2: Float32Array[];
+  declare h: Float32Array[];
+  constructor({ weightsPath = defaultWeights }: { weightsPath?: string | URL } = {}) {
     this.w = loadWeights(weightsPath);
     this.re = new Float32Array(WINDOW);
     this.im = new Float32Array(WINDOW);
@@ -116,7 +143,7 @@ export class AuricleVad {
     this.h = [new Float32Array(HIDDEN), new Float32Array(HIDDEN)];
   }
   // Stages the first half-window without scoring it, so the first scored window is samples [0, 512).
-  prime(samples) {
+  prime(samples: Float32Array) {
     this.prev.set(samples);
     this.primed = true;
   }
@@ -141,7 +168,7 @@ export class AuricleVad {
     }
   }
   // Scores the window [previous hop, `next`] and returns the speech probability.
-  pushHop(next) {
+  pushHop(next: Float32Array) {
     const { w, re, im, power, gi, gh } = this;
     for (let i = 0; i < WINDOW; i++) {
       const j = bitrev[i];
@@ -151,11 +178,11 @@ export class AuricleVad {
     this.prev.set(next);
     this.fft();
     for (let k = 0; k < BINS; k++) power[k] = re[k] * re[k] + im[k] * im[k];
-    const feat = this.hist1.shift();
+    const feat = this.hist1.shift()!;
     this.hist1.push(feat);
     for (let m = 0; m < N_MELS; m++)
       feat[m] = (Math.log(dot(filterbank, m * BINS, power, BINS) + LOG_FLOOR) - w.mean[m]) / w.std[m];
-    const out1 = this.hist2.shift();
+    const out1 = this.hist2.shift()!;
     this.hist2.push(out1);
     for (let o = 0; o < CH; o++) {
       let acc = w.conv1B[o];
@@ -185,7 +212,7 @@ export class AuricleVad {
     return sigmoid(dot(w.outW, 0, x, HIDDEN) + w.outB);
   }
   // One 32 ms frame (512 float samples in [-1, 1]): speech if either 16 ms half is.
-  process(frame) {
+  process(frame: Float32Array) {
     const first = frame.subarray(0, HOP),
       second = frame.subarray(HOP, FRAME_LEN);
     if (!this.primed) {

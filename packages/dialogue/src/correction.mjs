@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { sseEvents, slowEndpoint, claudeEvent, slowModelDefault } from './slow-brain.mjs';
-import { countRedactions } from './redaction.mjs';
+import { countRedactions } from './redaction.ts';
 
 // In-meeting fact correction, chat only (user's choice 2026-10-22; the one exception, Nexus correcting its own
 // answer aloud, is createAnswerCheck at the end): Nexus never says it aloud and never

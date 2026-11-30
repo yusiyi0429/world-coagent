@@ -28,14 +28,14 @@ import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-polic
 import { OpenAudience } from '@nexus/feishu/audience.mjs';
 import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.ts';
 import { MeetingDocumentReader } from '@nexus/knowledge/meeting-documents.ts';
-import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
+import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.ts';
 import { StreamPlayer } from '@nexus/feishu/stream-player.mjs';
 import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.ts';
 import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';
 import { MeetingCorrector } from '@nexus/dialogue/correction.mjs';
-import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
+import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.ts';
 import {
   buildBriefing,
   capSameTitle,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ParticipantAsr } from '@nexus/session/speech.mjs';
-import { isBareWake, AddressedTurns, wakeNames } from './addressing.mjs';
+import { isBareWake, AddressedTurns, wakeNames } from './addressing.ts';
 import { pcmRms } from './voice-loop.mjs';
 
 // One continuous mixed-audio stream provides provisional context and gated wake detection.

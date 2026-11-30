@@ -11,7 +11,7 @@ import {
   responsibilityQuotes,
 } from '@nexus/knowledge/briefing.ts';
 import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.ts';
-import { ClientEvent } from './realtime-dialog.mjs';
+import { ClientEvent } from './realtime-dialog.ts';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';
 import { correctTerms } from '@nexus/knowledge/glossary.ts';
 import { personaPrompt } from './persona.ts';

@@ -1,4 +1,4 @@
-import { FRAME_LEN } from './auricle-vad.mjs';
+import { FRAME_LEN } from './auricle-vad.ts';
 
 // Barge-in while Nexus speaks, after auricle crates/auricle-turn (MIT).
 // Per-frame speech probability from the meeting mix (other participants only; Nexus's own

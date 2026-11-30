@@ -5,7 +5,7 @@ import { createExecutionCapture } from '@nexus/observability/model-execution.mjs
 import { buildModelContext, locateInputComposition } from './model-context.mjs';
 import { checkedAnswerEvidence } from './answer-evidence.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
-import { countRedactions } from './redaction.mjs';
+import { countRedactions } from './redaction.ts';
 import { personaPrompt, personaVersion, personaSections } from './persona.ts';
 // Slow brain: deep reasoning that runs beside the realtime voice and never blocks it.
 // It decides on its own whether a supplement is worth saying.
@@ -309,7 +309,7 @@ export function claudeEvent(event, state) {
 // retried on the backup model instead of the same channel (10/22: the Claude channel stalled for minutes).
 const channelFault = (code) =>
   /^SLOW_(STALLED|NETWORK|INCOMPLETE|FAILED_EVENT|HTTP_(408|429|5\d\d))$/.test(String(code || ''));
-// redact: the shared sensitive-rules filter (redaction.mjs), applied to briefing, sources and transcript.
+// redact: the shared sensitive-rules filter (redaction.ts), applied to briefing, sources and transcript.
 // notes: extra standing instructions (capabilities.ts), appended to the system instructions.
 // fallbackModel: the second try after a channel failure goes there (TokenHub, same key).
 // hedgeMs: for a question asked with hedge (an analysis question), the backup model starts alongside when the
