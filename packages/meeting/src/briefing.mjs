@@ -10,71 +10,17 @@ import {
   selectRecordRows,
   meetingTurns,
   formatDiscussionState,
+  terms,
+  sourceLabel,
+  selectSnippets,
 } from './standing-brief.mjs';
 
-export function terms(value) {
-  const set = new Set(),
-    text = String(value)
-      .toLowerCase()
-      // E&O, ENO, "E N O", "E 和 O" are one unit; single letters are not terms, so give them one shared term.
-      .replace(/(?<![a-z])e\s*(?:和|与|跟|&|and|n)\s*o(?![a-z])/g, ' eno ')
-      .replace(/engine\s*&\s*ontology/g, '$& eno');
-  for (const part of text.match(/[a-z0-9]{2,}|[\p{Script=Han}]+/gu) || []) {
-    if (/^[a-z0-9]/.test(part)) set.add(part);
-    else for (let i = 0; i < part.length - 1; i++) set.add(part.slice(i, i + 2));
-  }
-  return set;
-}
 const overlap = (a, b) => {
   let n = 0;
   for (const t of a) if (b.has(t)) n++;
   return n;
 };
 
-function chunks(text, size = 320) {
-  const out = [],
-    paragraphs = String(text)
-      .split(/\n{1,}/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-  let buffer = '';
-  for (const p of paragraphs) {
-    if (buffer && buffer.length + p.length > size) {
-      out.push(buffer);
-      buffer = '';
-    }
-    if (p.length > size) {
-      for (let i = 0; i < p.length; i += size) out.push(p.slice(i, i + size));
-    } else buffer += (buffer ? '\n' : '') + p;
-  }
-  if (buffer) out.push(buffer);
-  return out;
-}
-
-// Pick the most relevant paragraphs across sources within a character budget.
-// Where a source came from, spoken plainly so the model can tell the user.
-export function sourceLabel(source) {
-  switch (source?.origin) {
-    case 'curated_company_progress':
-      return '人工提供公司进展';
-    case 'web_search':
-      return '联网搜索结果';
-    case 'feishu_meeting_document':
-      return '本场关联文档';
-    case 'feishu_meeting_context':
-      return '本场会议信息（主题、参会人、聊天）';
-    case 'feishu_knowledge':
-      return '飞书知识库';
-    // Snapshots are progress written by an owner or their Agent, not ontology content (user, 10-20).
-    default:
-      return source?.classification === 'record_collection'
-        ? '进展与代录记录（未确认）'
-        : source?.classification === 'unconfirmed_snapshot'
-          ? '快照（负责人记的进展，未确认）'
-          : '公司本体';
-  }
-}
-// Company data read from world-02, whether ontology content or a snapshot: counts as evidence for the guard.
 export const fromWorld = (source) =>
   ['公司本体', '快照（负责人记的进展，未确认）', '进展与代录记录（未确认）'].includes(sourceLabel(source));
 // The ontology search can return many segments of one object (10/22: six "词元云集（TokenKing）" in a row);
@@ -89,46 +35,6 @@ export function capSameTitle(sources, per = 2) {
     return n <= per;
   });
 }
-export function selectSnippets(sources, question, { budget = 2200, perSource = 900 } = {}) {
-  const query = terms(question),
-    candidates = [];
-  sources.forEach((source, index) => {
-    const titleScore = overlap(query, terms(source.title || ''));
-    chunks(source.text || '').forEach((text, position) =>
-      candidates.push({
-        index,
-        source,
-        text,
-        position,
-        score: overlap(query, terms(text)) * 2 + titleScore + (position === 0 ? 0.5 : 0),
-      }),
-    );
-  });
-  candidates.sort((a, b) => b.score - a.score || a.index - b.index || a.position - b.position);
-  const used = new Map();
-  let total = 0;
-  const picked = [];
-  for (const c of candidates) {
-    if (c.score <= 0 && picked.length >= 2) break;
-    const so = used.get(c.index) || 0;
-    if (so + c.text.length > perSource || total + c.text.length > budget) continue;
-    used.set(c.index, so + c.text.length);
-    total += c.text.length;
-    picked.push(c);
-  }
-  const grouped = new Map();
-  for (const c of picked.sort((a, b) => a.index - b.index || a.position - b.position)) {
-    const g = grouped.get(c.index) || {
-      title: '【' + sourceLabel(c.source) + '】' + (c.source.title || '资料'),
-      parts: [],
-    };
-    g.parts.push(c.text);
-    grouped.set(c.index, g);
-  }
-  return [...grouped.values()].map((g) => ({ title: g.title, content: g.parts.join('\n…\n') }));
-}
-
-// Stretches with no transcript at all (10-27: both microphones were off for 33 minutes and Nexus did not know).
 // Gaps of minGapMs or more between transcript lines, newest last, as one note for both the mouth and the brain.
 const hhmm = (ms) =>
   new Date(ms).toLocaleTimeString('zh-CN', {

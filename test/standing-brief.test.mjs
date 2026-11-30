@@ -10,8 +10,9 @@ import {
   briefAgeSec,
   renderBrief,
   meetingQuestions,
+  sourceLabel,
 } from '../packages/meeting/src/standing-brief.mjs';
-import { buildRagPack, buildBriefing } from '../packages/meeting/src/briefing.mjs';
+import { buildRagPack, buildBriefing, fromWorld } from '../packages/meeting/src/briefing.mjs';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
 
 const id = (n) => String(n).padStart(8, '0') + '-0000-4000-8000-000000000000';
@@ -435,7 +436,6 @@ test('charts get the full unit and Mission listing from the brief', async () => 
 });
 
 test('live snapshot snippets are labeled as snapshots, still count as company evidence, and are never called ontology', async () => {
-  const { sourceLabel, fromWorld } = await import('../packages/meeting/src/briefing.mjs');
   const snap = {
     id: 's',
     origin: 'world_context',

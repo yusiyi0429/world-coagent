@@ -58,7 +58,6 @@ import {
 import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
 import {
   buildBriefing,
-  selectSnippets,
   capSameTitle,
   createAnticipator,
   recentTranscriptText,
@@ -72,6 +71,7 @@ import {
   briefSource,
   updateDiscussionState,
   formatDiscussionState,
+  selectSnippets,
 } from '@nexus/meeting/standing-brief.mjs';
 import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/meeting/hotwords.mjs';
 import { correctTerms, expandQuery } from '@nexus/meeting/glossary.mjs';

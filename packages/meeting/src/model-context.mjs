@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sourceReferences } from './model-dialogue.mjs';
-import { sourceLabel, fromWorld, activeAnticipated, formatAnticipated } from './briefing.mjs';
+import { fromWorld, activeAnticipated, formatAnticipated } from './briefing.mjs';
+import { sourceLabel } from './standing-brief.mjs';
 const hash = (text) => createHash('sha256').update(String(text)).digest('hex');
 
 // 每个块保留材料身份；这里只装配原有合法输入，控制只能减少输入或替换本场简报。
