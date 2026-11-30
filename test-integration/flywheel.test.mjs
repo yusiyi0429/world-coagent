@@ -11,8 +11,7 @@ import { readinessDecision } from '../packages/meeting/src/fast-readiness.mjs';
 import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
-import { createMeetingObjectReader } from '../after-meeting/object-association.mjs';
-import { createStandaloneWorker } from '../after-meeting/standalone-worker.mjs';
+import { createStandaloneWorker, createWorldObjectReader } from '../after-meeting/standalone-worker.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
 
@@ -105,7 +104,7 @@ test('a meeting statement about a granted Task returns to world and answers a la
     speakerName: 'Synthetic participant',
     speakerVerified: true,
     timeVerified: true,
-    at: new Date(now - 10 * MINUTE_MS).toISOString(),
+    at: new Date(now - 1000).toISOString(),
     scopeVerified: true,
     scope: 'production',
   };
@@ -114,7 +113,7 @@ test('a meeting statement about a granted Task returns to world and answers a la
     status: 'ended',
     title: '合成周会',
     startedAt: new Date(now - 30 * MINUTE_MS).toISOString(),
-    endedAt: new Date(now - MINUTE_MS).toISOString(),
+    endedAt: new Date(now).toISOString(),
     participants: [{ id: turn.speakerId, attended: true, agent: false, external: false }],
   };
   const transcript = {
@@ -141,11 +140,6 @@ test('a meeting statement about a granted Task returns to world and answers a la
     sourceId: choice.source.source_id,
     client: createWorldClient({ origin }),
   });
-  const objectReader = ({ meeting, anchors, signal }) =>
-    createMeetingObjectReader({
-      getHead: (id, { signal }) => getObject(read, id, signal),
-      bindings: async () => anchors,
-    })({ meeting, signal });
   const worker = createStandaloneWorker({
     queue,
     sourceAdapter: {
@@ -157,7 +151,7 @@ test('a meeting statement about a granted Task returns to world and answers a la
         revision: transcript.id + '@' + transcript.version,
       }),
     },
-    objectReader,
+    objectReader: createWorldObjectReader({ world: read, worldReturn }),
     selector: fixtureSelector({ title }),
     enableSelection: true,
     worldReturn,
@@ -169,7 +163,12 @@ test('a meeting statement about a granted Task returns to world and answers a la
   assert.equal(
     worldResult?.status,
     'completed',
-    'world return: ' + JSON.stringify({ status: worldResult?.status, pending: worldResult?.results?.[0]?.pending }),
+    'world return: ' +
+      JSON.stringify({
+        status: worldResult?.status,
+        pending: worldResult?.results?.[0]?.pending,
+        worldPending: worldResult?.results?.[0]?.result?.import?.pending?.code,
+      }),
   );
   const proof = worldResult.results[0].result;
   assert.equal(proof.import.status, 'completed');

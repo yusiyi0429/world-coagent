@@ -6,6 +6,8 @@
 
 `worldCandidates` 单独保存在原 job checkpoint，不改变 Wiki 草稿的正文或发布授权。候选需要准确来源/版本、对象、字段、必要原话、真实发生时间、说话人及业务范围。缺项只列具体待核；技术缺口归维护方，业务范围归来源负责人。含需脱敏内容的原话需选定必要短引文，不将整段私人资料转存到公司。
 
+对象只从两处读取：会议材料里写明对象 ID 的锚点，以及来源授权 `target_task_ids` 列出的 Task（开启回流时经 connection 读取，再用只读身份读对象头）。不搜索目录。授权内的 Task 只按规则对齐：本条事项的原话里恰好出现一个授权 Task 的标题或已声明别名才挂接；出现多个时列为待核（`target_ambiguous`），一个都没有时 `target_ref` 待核，不猜。模型提的对象仍须落在已挂接的对象里。
+
 责任指派和正式完成使用有限 `SourceItem.operation`，只能是 decision 候选；受让人必须来自实际读取的人主体，未知不造 UUID。正式依赖只提交实际读到的 Task ref 新增项，由服务端合成保留原关系；实际读取的日期字段仅采用原话明确出现的 ISO 日期。它们都不由服务直接办理本人动作。
 
 `world-source-return.mjs` 经 `@nexus/world` 只调用 `/v1/world-service/sources`：先核 connection 的真实绑定和来源选择，将准确请求、scope/actor、原选择基线头保存到既有 effects，再提交并独立读回。未知响应重用原请求；已知 import 先查原结果，未执行阶段沿原版本恢复。更正只走原 import 的 `/correct`，保留原 conclusion ID 和准确更正依据。不使用个人、天枢或 Chat 凭据，不调用通用业务动作。

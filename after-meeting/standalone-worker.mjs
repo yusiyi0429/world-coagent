@@ -280,6 +280,17 @@ export function createStandaloneWorker({
   };
 }
 
+// Each request is a GET for an exact ID: a material-bound anchor or a Task the source grant targets. Never
+// WorldReader.list/current-month search.
+export function createWorldObjectReader({ world, worldReturn = null, contextAnchors = () => [] }) {
+  return ({ meeting, anchors, signal }) =>
+    createMeetingObjectReader({
+      getHead: (id, options) => getObject(world, id, options.signal),
+      bindings: async () => [...anchors, ...contextAnchors(meeting.id)],
+      targets: async () => (worldReturn ? worldReturn.targetTaskIds({ signal }) : []),
+    })({ meeting, signal });
+}
+
 export async function runStandaloneCli(args = process.argv.slice(2)) {
   const options = { meetingIds: [] };
   for (let i = 0; i < args.length; i++) {
@@ -419,13 +430,11 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
         : context;
       return current.meetings?.[meetingId]?.verbatimEvidence || null;
     };
-    const world = createWorldClient({ origin: worldUrl, token: env.MEETING_WORLD_READ_TOKEN });
-    // Each request is a GET for a material-bound exact ID; never WorldReader.list/current-month search.
-    const objectReader = async ({ meeting, anchors, signal }) =>
-      createMeetingObjectReader({
-        getHead: (id, { signal }) => getObject(world, id, signal),
-        bindings: async () => [...anchors, ...(context.meetings?.[meeting.id]?.anchors || [])],
-      })({ meeting, signal });
+    const objectReader = createWorldObjectReader({
+      world: createWorldClient({ origin: worldUrl, token: env.MEETING_WORLD_READ_TOKEN }),
+      worldReturn,
+      contextAnchors: (meetingId) => context.meetings?.[meetingId]?.anchors || [],
+    });
     worker = createStandaloneWorker({
       queue,
       eventDb,

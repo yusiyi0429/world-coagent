@@ -43,9 +43,12 @@ export function normalizeWorldCandidates({
       if (classification === 'unknown' || classification === 'suggestion' || classification === 'question')
         pending.push('classification_requires_decision');
       const match = typeof world.target_ref === 'string' && ref.exec(world.target_ref);
-      const associations =
-        association?.items?.find((row) => row.topicIndex === topicIndex && row.itemIndex === itemIndex)?.matches || [];
+      const associated = association?.items?.find(
+        (row) => row.topicIndex === topicIndex && row.itemIndex === itemIndex,
+      );
+      const associations = associated?.matches || [];
       if (!match || !associations.some((item) => item.ref === world.target_ref)) pending.push('target_ref');
+      if (associated?.rejected?.some((row) => row.code === 'TARGET_TITLE_AMBIGUOUS')) pending.push('target_ambiguous');
       const field = typeof world.field_key === 'string' && world.field_key.length <= 300 ? world.field_key : null;
       let operation = null;
       if (world.operation != null) {

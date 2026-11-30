@@ -234,6 +234,10 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, c
     async connection({ signal } = {}) {
       return (await connect(signal)).meta;
     },
+    async targetTaskIds({ signal } = {}) {
+      const ids = (await connect(signal)).meta.selection.choice.target_task_ids;
+      return Array.isArray(ids) ? ids.filter((id) => uuid.test(id)) : [];
+    },
     async readResult(importId, { signal } = {}) {
       if (!uuid.test(importId || '')) throw fail('WORLD_RETURN_IMPORT_MISMATCH');
       const { session } = await connect(signal),
