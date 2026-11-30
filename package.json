@@ -17,6 +17,8 @@
     "test": "node --test --test-timeout=20000 test/*.test.mjs",
     "test:postgres": "node --test --test-timeout=60000 test-integration/postgres.test.mjs",
     "check": "node scripts/check.mjs",
+    "typecheck": "tsc -p .",
+    "lint": "biome lint .",
     "config:check": "node scripts/config-check.mjs",
     "release:check": "node scripts/validate-release-env.mjs",
     "storage:reconcile": "node scripts/reconcile-postgres.mjs",
@@ -29,7 +31,10 @@
     "start:after-meeting": "node after-meeting/standalone-worker.mjs"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
     "@opentelemetry/api": "1.9.1",
+    "@types/node": "24.19.3",
+    "typescript": "7.0.2",
     "ws": "8.22.0"
   }
 }
