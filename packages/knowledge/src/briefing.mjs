@@ -2,7 +2,7 @@
 // The realtime model accepts at most ~4K characters of external knowledge per answer,
 // so everything here is about choosing the few paragraphs that matter.
 
-import { useMeetingDocuments } from './source-policy.mjs';
+import { useMeetingDocuments } from './source-policy.ts';
 import {
   selectBriefEntries,
   selectDocumentBriefs,

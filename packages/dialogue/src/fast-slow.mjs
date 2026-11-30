@@ -13,7 +13,7 @@ import {
 import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.mjs';
 import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';
-import { correctTerms } from '@nexus/knowledge/glossary.mjs';
+import { correctTerms } from '@nexus/knowledge/glossary.ts';
 import { personaPrompt } from './persona.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
 import { abortable } from '@nexus/session/abortable.mjs';

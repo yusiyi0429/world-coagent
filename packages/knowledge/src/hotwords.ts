@@ -1,3 +1,5 @@
+import type { BriefEntry } from './types.ts';
+
 // Recognition hotwords for both ears: the Doubao realtime voice (questions) and the Volcano streaming ASR
 // (meeting record and wake). User-confirmed 2026-10-20 from the nine first-level objects of
 // 《TKOS 一级业务对象 Content Pact v0.6》 plus this month's units, people and products.
@@ -101,10 +103,10 @@ export const productHotwords = [
   'Harness',
 ];
 
-const valid = (w) => typeof w === 'string' && w.trim() && w.length <= 30;
-const unique = (words) => {
-  const seen = new Set(),
-    out = [];
+const valid = (w: unknown) => typeof w === 'string' && w.trim() && w.length <= 30;
+const unique = (words: unknown[]) => {
+  const seen = new Set<string>(),
+    out: string[] = [];
   for (const w of words) {
     const k = String(w).trim();
     if (!valid(k) || seen.has(k.toLowerCase())) continue;
@@ -115,8 +117,9 @@ const unique = (words) => {
 };
 
 // Names worth hearing right from the current brief: unit titles and every DRI / Mission owner.
-export function hotwordsFromBrief(brief) {
-  const out = [];
+type BriefNames = { all?: BriefEntry[]; entries?: BriefEntry[] } | null;
+export function hotwordsFromBrief(brief: BriefNames) {
+  const out: string[] = [];
   for (const e of brief?.all || brief?.entries || []) {
     if (e.type === 'ResponsibilityUnit' && e.title) out.push(e.title);
     for (const name of String(e.owner || '').split('、')) if (name) out.push(name);
@@ -126,7 +129,15 @@ export function hotwordsFromBrief(brief) {
 
 // Priority order (wake, people, units, products, objects, terms): when a service caps the count, the
 // words that are hardest to hear right and matter most come first.
-export function meetingHotwords({ brief = null, limit = 100, wake = true } = {}) {
+export function meetingHotwords({
+  brief = null,
+  limit = 100,
+  wake = true,
+}: {
+  brief?: BriefNames;
+  limit?: number;
+  wake?: boolean;
+} = {}) {
   return unique([
     ...(wake ? wakeHotwords : ['Nexus', '奈克瑟斯']),
     ...peopleHotwords,

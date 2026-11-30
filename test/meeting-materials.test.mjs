@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { MeetingMaterials } from '../packages/knowledge/src/meeting-materials.mjs';
 import { MeetingDocumentReader, documentReference } from '../packages/knowledge/src/meeting-documents.mjs';
 import { collectMeetingContext, collectSharedHistory } from '../packages/feishu/src/meeting-context-collector.mjs';
-import { requestsExternalKnowledge, useMeetingDocuments } from '../packages/knowledge/src/source-policy.mjs';
+import { requestsExternalKnowledge, useMeetingDocuments } from '../packages/knowledge/src/source-policy.ts';
 const id = '7700000000000000104',
   no = '100000010';
 const next = () => new Promise((r) => setImmediate(r));

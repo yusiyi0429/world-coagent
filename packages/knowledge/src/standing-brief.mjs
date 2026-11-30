@@ -3,7 +3,7 @@
 // refreshed every minute from the latest discussion, and early when someone names an object that
 // is not in it yet. Every line carries its source object, version and snapshot time, so the fast mouth
 // can state ontology facts plainly and say where they come from.
-import { correctTerms } from './glossary.mjs';
+import { correctTerms } from './glossary.ts';
 
 // "TOKEN Hub" in speech is "TokenHub" in the ontology: compare names without case, spaces or separators.
 const squash = (v) =>

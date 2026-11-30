@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { documentReference } from './meeting-documents.mjs';
 import { attachmentFormat } from './meeting-attachment-text.mjs';
-import { CALENDAR_DISCOVERY_WINDOW_MS, calendarDiscoveryPending } from './calendar-discovery.mjs';
+import { CALENDAR_DISCOVERY_WINDOW_MS, calendarDiscoveryPending } from './calendar-discovery.ts';
 const FIRST_BRIEF_ATTACHMENT_WAIT_MS = 20_000;
 const ATTACHMENT_ACCESS_CACHE_MS = 30_000;
 const readable = (ref) =>

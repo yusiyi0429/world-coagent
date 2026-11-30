@@ -1,8 +1,19 @@
 import { createHash } from 'node:crypto';
+import type { Source } from './types.ts';
+export type MeetingObjectAnchor = {
+  objectId: string;
+  businessVersion: number | null;
+  sourceId: string;
+  sourceVersion: string;
+  sourceHash: string;
+  sourceUrl: string | null;
+  quote: string;
+  anchorHash: string;
+};
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
-export function explicitMeetingObjectAnchors(documents = [], meetingId) {
-  const out = [],
-    seen = new Set();
+export function explicitMeetingObjectAnchors(documents: Source[] = [], meetingId: string) {
+  const out: MeetingObjectAnchor[] = [],
+    seen = new Set<string>();
   for (const s of documents) {
     if (
       s.status !== 'ready' ||

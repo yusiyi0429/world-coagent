@@ -1,6 +1,6 @@
 // Company ontology remains the default. Knowledge documents are opt-in per
 // question; a model lookup decision must never silently widen this scope.
-export function requestsKnowledge(question) {
+export function requestsKnowledge(question: string) {
   const text = String(question);
   const source = '(?:知识库|文档|报告|合同|制度|纪要|原文|评论)';
   if (
@@ -20,7 +20,7 @@ export function requestsKnowledge(question) {
   );
 }
 
-export function requestsExternalKnowledge(question, { hasMeetingDocuments = false } = {}) {
+export function requestsExternalKnowledge(question: string, { hasMeetingDocuments = false } = {}) {
   if (!requestsKnowledge(question)) return false;
   if (!hasMeetingDocuments) return true;
   // "这份报告" resolves to the pre-read meeting document. It is not consent to
@@ -28,7 +28,7 @@ export function requestsExternalKnowledge(question, { hasMeetingDocuments = fals
   return /知识库|全库|(?:其他|另外|别的)[^。！？!?\n]{0,12}(?:文档|报告|合同|制度|纪要)/.test(String(question));
 }
 
-export const useMeetingDocuments = (question) =>
+export const useMeetingDocuments = (question: string) =>
   !/只(?:读|用|看|查)(?:公司)?本体|(?:不要|不用|别)(?:读|看|用|参考).{0,8}(?:会议文档|本场文档|文档)/.test(
     String(question),
   );

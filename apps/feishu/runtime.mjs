@@ -2,7 +2,7 @@ import { requestedPeriod, beijingPeriod } from '@nexus/session/meeting-period.mj
 import { readCompanyProgress } from '@nexus/config/company-progress.mjs';
 import { worldOrigin } from '@nexus/config/env.mjs';
 import { initialMeeting } from './bootstrap.mjs';
-import { explicitMeetingObjectAnchors } from '@nexus/knowledge/object-anchors.mjs';
+import { explicitMeetingObjectAnchors } from '@nexus/knowledge/object-anchors.ts';
 // Nexus fast-mouth / slow-brain entry. Replaces main.mjs in the same container
 // (same control port and relay endpoints); main.mjs stays as the rollback path.
 import { writeFile, mkdir } from 'node:fs/promises';
@@ -53,8 +53,8 @@ import {
   formatDiscussionState,
   selectSnippets,
 } from '@nexus/knowledge/standing-brief.mjs';
-import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/knowledge/hotwords.mjs';
-import { correctTerms, expandQuery } from '@nexus/knowledge/glossary.mjs';
+import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/knowledge/hotwords.ts';
+import { correctTerms, expandQuery } from '@nexus/knowledge/glossary.ts';
 import { validateMeetingInput } from '@nexus/knowledge/input-scope.mjs';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 
