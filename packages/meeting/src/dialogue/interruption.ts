@@ -108,6 +108,7 @@ export class Interruption {
     }
   }
 
+  // Streaming transcripts (partial or final) that started around the voice segment are its words.
   noteSpeech(entry: { text?: unknown; startMs?: unknown } | null | undefined): void {
     const seg = this.#segment;
     if (!seg || seg.ignored || !entry?.text) return;
@@ -145,6 +146,7 @@ export class Interruption {
     return Boolean(speaking && !feeding && turn && !turn.done && turn.kind !== 'wake' && turn.firstAudioAt);
   }
 
+  // One voice segment heard while Nexus speaks: {start, confirmed (VAD), texts by utterance, ignored}.
   #onVoice(type: string): void {
     const host = this.#host;
     const settings = this.#settings;
@@ -152,6 +154,7 @@ export class Interruption {
     if (type === 'duck') {
       if (!this.#eligible()) return;
       const current = this.#segment;
+      // A breath between phrases (<= bargeGapMs) continues the same segment and its timing.
       if (current?.endedAt && now - current.endedAt <= (current.gapMs as number)) {
         host.clearTimeout(this.#gapTimer);
         current.endedAt = null;
@@ -159,16 +162,20 @@ export class Interruption {
         return;
       }
       const turn = host.floor().turn as SpeakingTurn;
+      // Voice that starts in Nexus's first second is the asker finishing, not someone taking the floor.
       const early = now - (turn.firstAudioAt || 0) < settings.bargeGraceMs;
       this.#segment = { start: now, confirmed: false, texts: new Map(), ignored: early };
+      // Volume goes down only once the transcription shows real words (noise and "嗯/对" never duck).
       if (early) host.emit('bargein.ignored', { answerId: turn.id, reason: 'first_second' });
     } else if (type === 'interrupt') {
       if (this.#segment) this.#segment.confirmed = true;
     } else if (type === 'unduck' || type === 'speech_end' || type === 'misfire') {
+      // The voice stopped before it counted as taking the floor: after a short gap Nexus carries on.
       const seg = this.#segment;
       if (!seg) return;
       seg.endedAt = now;
       host.clearTimeout(this.#gapTimer);
+      // Long enough already: the transcription lags the voice by up to a second, so wait for its words.
       const longEnough = seg.confirmed && now - seg.start >= settings.bargeConfirmMs;
       seg.gapMs = longEnough ? settings.bargeConfirmMs : settings.bargeGapMs;
       this.#gapTimer = host.setTimeout(() => {
@@ -200,6 +207,7 @@ export class Interruption {
     const host = this.#host;
     if (!this.#ducked) return;
     const turn = host.floor().turn;
+    // Finishing the sentence before yielding: stay at half volume until the stop.
     if (turn?.finishing && !turn.done && reason !== 'not_speaking') return;
     this.#ducked = false;
     host
@@ -219,11 +227,13 @@ export class Interruption {
     return seg ? [...seg.texts.values()].reduce((n, t) => n + spokenChars(t), 0) : 0;
   }
 
+  // Stop only when someone has clearly taken the floor: sustained speech AND real words.
   #check(): void {
     const settings = this.#settings;
     const seg = this.#segment;
     if (!seg || seg.ignored || this.#host.floor().turn?.finishing || !this.#eligible()) return;
     const now = this.#host.clock();
+    // How long they talked: up to now, or up to the pause if they have stopped for a moment.
     const lasted = (seg.endedAt ?? now) - seg.start;
     if (seg.confirmed && lasted >= settings.bargeConfirmMs && this.#chars() >= settings.bargeMinChars) {
       this.#segment = null;
@@ -231,12 +241,16 @@ export class Interruption {
       this.#yieldAfterSentence('barge_in');
       return;
     }
+    // Long voice without words (music, noise, a far-away conversation): give the volume back.
     if (now - seg.start >= settings.bargeMaxDuckMs && this.#ducked) {
       seg.ignored = true;
       this.#restoreVolume('no_words');
     }
   }
 
+  // Someone took the floor: Nexus does not stop mid-sentence. The sentence being said finishes at half
+  // volume (at most sentenceFinishMaxMs), no new sentence starts, then it yields. Explicit stops (name,
+  // button, stop key, "停") stay immediate.
   #yieldAfterSentence(reason: string): void {
     const host = this.#host;
     const turn = host.floor().turn;
@@ -259,6 +273,7 @@ export class Interruption {
     }, wait);
   }
 
+  // Audio left in the sentence being played (sentences are known by their received samples).
   #sentenceRemainingMs(turn: SpeakingTurn): number {
     const played = this.#host.playedSamples(turn);
     let end = 0;

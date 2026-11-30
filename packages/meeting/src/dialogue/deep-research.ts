@@ -99,6 +99,7 @@ const deepSpeechMaxChars = 200;
 export class DeepResearch {
   #thinker: DeepThinker | null;
   #host: DeepResearchHost;
+  // Deep thoughts of this meeting (TKOS Chat), for the report after it.
   #log: DeepEntry[] = [];
 
   constructor(thinker: DeepThinker | null, host: DeepResearchHost) {
@@ -156,6 +157,7 @@ export class DeepResearch {
     return true;
   }
 
+  // Once per deep thought: its outcome (said, chat, failed, cancelled, never said) and the whole record for the trace.
   settle(entry: DeepEntry, outcome: string, reason: string): void {
     if (entry.outcome) return;
     entry.outcome = outcome;
@@ -168,6 +170,7 @@ export class DeepResearch {
     });
   }
 
+  // Up to two screens: the first as it starts speaking, the second about halfway through.
   showScreens(turn: DeepTurn, boards: Board[]): void {
     const host = this.#host;
     const show = (board: Board | undefined) =>
@@ -221,6 +224,7 @@ export class DeepResearch {
       conversationId: record.conversationId,
       timing: record.timing,
     });
+    // The meeting is over: this version only logs it.
     if (!host.isRunning()) {
       this.settle(entry, 'meeting_ended', 'closed');
       return;
@@ -235,6 +239,7 @@ export class DeepResearch {
       if (result.chat) host.toChat(job, result.chat, 'deep_written');
       return;
     }
+    // Raised hand straight away: minutes have passed, the room has moved on.
     const speech: DeepSpeech = {
       job,
       speech: result.speech,
@@ -263,6 +268,7 @@ export class DeepResearch {
       conversationId: record.conversationId || null,
       timing: record.timing || null,
     });
+    // Someone said stop, or the meeting ended: nothing more. A real failure is said in the chat, never silent.
     if (error.code === 'DEEP_CANCELLED' || !host.isRunning() || !host.canUseAnswer(turn)) {
       this.settle(entry, 'cancelled', error.reason || 'cancelled');
       return;

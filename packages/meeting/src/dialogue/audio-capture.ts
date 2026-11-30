@@ -46,6 +46,8 @@ export class AudioCapture {
   feed(sink: AudioSink, silentAfter: number | null): void {
     for (const frame of this.#ring) {
       if (frame.at <= this.#lastSentAt || frame.at + frameMs < this.#feedFrom) continue;
+      // The model expects small packets; 640 bytes = 20 ms at 16 kHz.
+      // After a push-to-talk release (plus tail) only silence goes in, so room talk never joins the question.
       const pcm = silentAfter != null && frame.at > silentAfter ? Buffer.alloc(frame.pcm.length) : frame.pcm;
       for (let i = 0; i < pcm.length; i += packetBytes) sink.pushAudio(pcm.subarray(i, i + packetBytes));
       this.#lastSentAt = frame.at;

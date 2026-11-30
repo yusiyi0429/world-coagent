@@ -61,6 +61,7 @@ export type PlayedRecordHost = {
   countAnswer: () => void;
 };
 
+// Heard text of an interrupted answer stays relevant for a follow-up this long.
 const heardTtlMs = 120000;
 const deliveryHistoryLimit = 600;
 const deliveryHistoryRows = 4;
@@ -97,6 +98,7 @@ export class PlayedRecord {
     return { question: paused.question };
   }
 
+  // What the listeners actually heard of an answer cut short, by played audio samples.
   recordHeard(turn: PlayedTurn | null | undefined, reason: string): void {
     const host = this.#host;
     if (!turn || turn.kind === 'wake' || !turn.firstAudioAt || turn.heardRecorded) return;
@@ -159,6 +161,7 @@ export class PlayedRecord {
       });
   }
 
+  // The last interrupted answer, while a follow-up can still refer to it.
   recentHeard(): { question: string | undefined; heard: string } | null {
     const host = this.#host;
     const h = this.lastHeard;

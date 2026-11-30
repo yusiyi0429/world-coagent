@@ -66,11 +66,15 @@ export const defaultWakeNames = [
   '耐克瑟斯',
   '耐克斯',
 ];
+// Mic-check talk before the real question ("开了吗？能说了，可以说了"), dropped before judging the question (replay C25).
 const micCheck =
   /(?:^|[，,。？?！!\s])(?:喂+|开了吗|开了没|能说了吗?|可以说了吗?|听得到吗|听得见吗|能听到吗|能听见吗|试一下|测试一下|有声音吗)(?=[，,。？?！!\s]|$)/gu;
 const fillers = /^[呃嗯啊哦额唉哎诶,，。\s]+|[呃嗯啊哦额,，。\s]+$/gu;
+// Calling on Nexus to speak (its hand is up): "你说", "请讲", "说说看".
 const callOn = /^(?:你说|你来说|说吧|说说|说说看|请讲|请说|你讲|讲吧|你讲讲)(?:吧|啊|一下)?$/u;
 
+// Only used with a queued raised hand and an explicitly captured question.
+// Repeated invitations and embedded vocatives are turn-taking, not new topics.
 export function handInvitation(
   text: unknown,
   { wake = new RegExp(defaultWakeNames.map(escape).join('|'), 'i') } = {},
@@ -81,6 +85,7 @@ export function handInvitation(
     .replace(/\b(?:next|nexxus)\b/giu, '');
   const value = normalized.replace(/[\s\p{P}]/gu, '').replace(/^(?:好的|好|那个|那么|嗯|啊|那|来)+/u, '');
   if (!value || value.length > 60) return false;
+  // Compose complete invitations without allowing a business clause to disappear.
   const clauses = normalized
     .split(/[，,。?？!！;；：:]/u)
     .map((s) => s.trim())
@@ -131,9 +136,11 @@ export function looksIncomplete(body: unknown): boolean {
   );
 }
 
+// A mic check followed by half a sentence is not a question: Nexus stays quiet and keeps listening.
 export function micCheckFragment(body: unknown): boolean {
   if (!String(body).match(micCheck)) return false;
   const rest = String(body).replace(micCheck, ' ').replace(fillers, '').trim();
+  // Only a mic check ("听得到吗") stays a bare call: Nexus answers "在，你说".
   if (!rest) return false;
   return (
     looksIncomplete(rest) ||
@@ -176,6 +183,7 @@ export class QuestionIntake {
     this.#host = host;
     this.wakeMode = settings.wakeMode === 'ptt' ? 'ptt' : 'voice';
     this.wake = new RegExp('(?:' + settings.wakeNames.map(escape).join('|') + ')', 'i');
+    // The realtime model's own ASR often hears the name as Access/Excess; strip those too.
     this.#leadingName = new RegExp(
       '^[\\s\\p{P}]*(?:' +
         [...settings.wakeNames, 'Access', 'Excess', 'Next is', 'Nexxus'].map(escape).join('|') +
@@ -188,6 +196,10 @@ export class QuestionIntake {
     this.#lastWakeStart = -Infinity;
   }
 
+  // Wake mode 'ptt': only a held button (keyboard mic) sends speech to Nexus. The name, the
+  // follow-up window and the after-wake window are all off; Nexus keeps listening for context.
+  // Release ends the question at once: after a short tail (the meeting audio arrives late) the
+  // model is fed silence so its end-of-speech fires, and the answer starts without a grace wait.
   setWakeMode(mode: string): WakeMode {
     const next = mode === 'ptt' ? 'ptt' : 'voice';
     if (next === this.wakeMode) return this.wakeMode;
@@ -206,8 +218,11 @@ export class QuestionIntake {
 
   pttDown(): boolean {
     const host = this.#host;
+    // The button works at any time, also while calling the name works (user's choice 2026-10-21).
     if (this.pttHeld) return false;
     const now = host.clock();
+    // A release followed within pttRejoinMs by a press is the key bouncing while held (CEO meeting
+    // 2026-10-22: 20+ "up, 3 ms, down" pairs cut a 33 s question to its last half sentence): keep going.
     if (this.pttWindow && this.feeding && now - (this.#pttUpAt ?? -Infinity) < this.#settings.pttRejoinMs) {
       this.pttHeld = true;
       this.#pttCutAt = null;
@@ -219,6 +234,7 @@ export class QuestionIntake {
     this.pttHeld = true;
     this.#pttCutAt = null;
     host.clearTimeout(this.#pttTimer);
+    // Pressing while Nexus talks is an interruption: stop and listen.
     if (!host.holdCalledBeforeAudio()) {
       const { speaking, turn } = host.floor();
       if (speaking || (turn && !turn.done)) host.supersede('interrupted_by_ptt');
@@ -250,6 +266,7 @@ export class QuestionIntake {
     host.emit('ptt.up', { heldMs: now - (this.wakeAt || now) });
     host.clearTimeout(this.#pttTimer);
     this.#pttTimer = host.setTimeout(() => this.#pttFinish(), this.#settings.pttTailMs + this.#settings.pttEndWaitMs);
+    // A question already judged complete while the button was held starts once the tail is in.
     host.setTimeout(() => {
       if (
         this.#pttUpAt === now &&
@@ -313,6 +330,7 @@ export class QuestionIntake {
 
   closeWindow(reason: string): void {
     const host = this.#host;
+    // The button's cut-off (silence after release) belongs to that question only: never to the next window.
     if (!this.feeding) return;
     this.#captureToken = null;
     this.feeding = false;
@@ -330,6 +348,12 @@ export class QuestionIntake {
     }
   }
 
+  // Context transcripts (continuous Volcano ASR of the whole meeting) drive wake-up.
+  // Calling Nexus = the name leads the utterance (after fillers) or closes it ("你怎么看，Nexus？").
+  // Talking about Nexus ("比如说 Nexus 会……") is not a call.
+  // Only fillers, greetings or "我想问一下" may precede a leading name: "我把 Nexus 拉进来" is a description.
+  // A trailing name counts only on a finished utterance whose body reads as a question or request,
+  // because a streaming partial ("我把 Nexus…") momentarily ends with the name.
   addressed(text: string, { final = true } = {}): boolean {
     const m = String(text).match(this.wake);
     if (!m) return false;
@@ -343,6 +367,7 @@ export class QuestionIntake {
     const tail = text.slice((m.index as number) + m[0].length).replace(/[\s\p{P}]/gu, '');
     if (lead.length === 0) return true;
     if (!final) return false;
+    // A trailing name is a call unless the words right before it make it an object of description.
     const described =
       /(叫|叫它|叫他|叫她|叫做|叫作|名叫|就是|是|拉|拉进来|把|给|跟|和|与|让|找|邀请|加|用|到了|提到|说到|讲到|关于|对于|这个|那个|的)$/u.test(
         before.replace(/[\s\p{P}]+$/gu, ''),
@@ -352,12 +377,16 @@ export class QuestionIntake {
 
   hearCall(entry: ContextEntry): void {
     const host = this.#host;
+    // Only in the explicit push-to-talk mode is the name off. While a question asked with the button is
+    // open, what is said belongs to that question, not to a new call.
     if (this.wakeMode === 'ptt' && !this.feeding) return;
     if (this.wakeMode === 'ptt' || (this.pttWindow && this.feeding)) return;
     const text = String(entry.text || '');
     if (!this.wake.test(text) || !this.addressed(text, { final: entry.final !== false })) return;
     const { speaking, turn } = host.floor();
     if (speaking || (turn && !turn.done)) {
+      // Calling the name while Nexus talks is an explicit interruption: stop and listen.
+      // Ordinary talk without the name never interrupts.
       if (speaking && !this.feeding && entry.startMs > this.#lastWakeStart && turn?.kind !== 'wake') {
         this.#lastWakeStart = entry.startMs;
         host.countWake();
@@ -374,6 +403,7 @@ export class QuestionIntake {
     this.openWindow(entry.startMs, 'wake');
   }
 
+  // ---------- question capture (model side) ----------
   onAsrInfo(p: { question_id?: string } = {}): void {
     const host = this.#host;
     if (!this.feeding) return;
@@ -382,7 +412,10 @@ export class QuestionIntake {
     host.clearTimeout(this.#followTimer);
     this.asrInfoAt = host.clock();
     this.questionId = p.question_id || null;
+    // The asker kept talking right after the model judged the question over:
+    // drop the half-question answer and merge both parts into one question.
     const pending = this.#pendingQuestion;
+    // At most two continuations: a long monologue is not one question.
     if (
       pending &&
       ((this.byButton() && this.pttHeld) ||
@@ -408,6 +441,7 @@ export class QuestionIntake {
     this.#liveQuestion = text;
     if (this.byButton() && !this.pttHeld) this.#host.showBoard({ question: text });
     else this.#host.showBoard({ phase: 'hearing', label: this.byButton() ? '可以说了' : '在听', question: text });
+    // Speculative retrieval while the person is still talking.
     this.#host.prefetch.schedule(text);
   }
 
@@ -426,6 +460,7 @@ export class QuestionIntake {
     this.#mergeCount = this.#continuationPrefix ? (this.#mergeCount || 0) + 1 : 0;
     const question = this.#continuationPrefix ? this.#continuationPrefix + ' ' + this.stripWake(text) : text;
     this.#continuationPrefix = null;
+    // Keep listening briefly: a pause is not always the end of the question.
     const pending: PendingQuestion = { text: question, started: false };
     this.#pendingQuestion = pending;
     this.#heardSinceEnd = false;
@@ -445,6 +480,7 @@ export class QuestionIntake {
       host.ask(question, { byButton, releasedAt });
     };
     if (byButton) {
+      // The button, not a pause, ends the question: wait while it is held, start right after release.
       host.clearTimeout(this.#graceTimer);
       this.#pttStart = () => {
         if (this.#pendingQuestion !== pending) return;
@@ -467,6 +503,7 @@ export class QuestionIntake {
       !callOn.test(this.stripWake(question).replace(/[\s\p{P}]+/gu, '')) &&
       !(host.raisedItem() && handInvitation(question, { wake: this.wake }))
     ) {
+      // An unfinished sentence ("那你觉得……") gets a longer wait; people pause to think.
       host.emit('question.waiting_continuation', { question });
       this.graceUntil = host.clock() + settings.incompleteWaitMs;
       this.#pendingTimer = host.setTimeout(() => {

@@ -144,6 +144,11 @@ export class SlowQueue {
     this.#host.clearTimeout(this.#timer);
   }
 
+  // A ready conclusion is said (user 10-23: the slow brain's thinking is meant to be heard; the chat is only
+  // the fallback). Right after the fast answer it follows on; later, or once others talk, Nexus raises a hand
+  // and speaks at a gap; a thought overtaken by a newer question waits in the backlog for a gap after it.
+  // The chat gets it only when no gap came for raiseExpireMs, Nexus leaves, speaking failed, or the room
+  // said "先不展开". "停 / 算了" drops it.
   trySpeak(): void {
     const host = this.#host;
     const settings = this.#settings;
@@ -201,17 +206,22 @@ export class SlowQueue {
       return;
     }
     const turn = job.turn as QueuedTurn;
+    // Since Nexus's answer ended (or was cut off), has someone else said something real?
     const answeredAt = turn.timing?.endedAt ?? turn.timing?.interruptedAt ?? job.questionEndedAt;
     const floor = host.floor();
     const busy = isBusy(floor);
+    // The conversation went to another question: this thought waits in the backlog for a gap after it.
     if (!fromBacklog && (job.toChat || host.latestAnswerId() !== job.answerId)) {
       this.drop(item);
       this.defer(item, 'topic_changed');
       this.trySpeak();
       return;
     }
+    // A result more than slowGiveUpMs after the question: not straight on, a raised hand.
     if (!item.raised && item.readyAt - job.questionEndedAt > settings.slowGiveUpMs)
       this.raiseHand(item, 'result_too_late');
+    // Hand raised (Nexus is a member of the meeting, not a footnote in the chat): spoken when someone calls
+    // on it (speakRaised), else at the first natural pause; only after raiseExpireMs without one, the chat.
     if (item.raised) {
       if (now - (item.raisedAt as number) > settings.raiseExpireMs) {
         this.drop(item);
@@ -219,10 +229,13 @@ export class SlowQueue {
         this.trySpeak();
         return;
       }
+      // A backlog thought waits until the newer question has been answered in full.
       if (fromBacklog && host.isSlowRunning(host.latestAnswerId())) {
         wait();
         return;
       }
+      // Others were discussing: wait for a clear end of their round (raisedQuietMs), then step in with
+      // "我补一句"; a barge-in stops it like any supplement and the rest goes to the chat.
       const discussed = this.#othersSpoke(item);
       if (busy || now - floor.lastVoiceAt < (discussed ? settings.raisedQuietMs : settings.slowQuietMs)) {
         wait();
@@ -234,6 +247,10 @@ export class SlowQueue {
       });
       return;
     }
+    // The window: a fact question within slowAfterAnswerMs of the end of the fast answer (a 20 s fast answer
+    // used to eat the whole window); an analysis question, whose fast answer is one sentence, until
+    // slowDeepWindowMs after the question (thinking takes up to 25 s, 95th percentile). slowSpeakWindowMs
+    // caps a fast answer that never came.
     const answerEnd = turn.timing?.endedAt ?? turn.timing?.interruptedAt;
     let late: boolean;
     if (job.deep) {
@@ -241,11 +258,13 @@ export class SlowQueue {
       late = now - job.questionEndedAt > settings.slowDeepWindowMs && answerWindowOver;
     } else if (answerEnd != null) late = now - answerEnd > settings.slowAfterAnswerMs;
     else late = Boolean(turn.done) && now - job.questionEndedAt > settings.slowSpeakWindowMs;
+    // Too late, or someone else is talking now: raise a hand instead of dropping it into the chat.
     if (late || floor.floorTakenAt >= answeredAt) {
       this.raiseHand(item, late ? 'too_late' : 'floor_taken');
       wait();
       return;
     }
+    // When the fast mouth gave nothing, the slow result speaks as soon as nobody else is being answered.
     const quiet = turn.fastFailed || now - floor.lastVoiceAt >= settings.slowQuietMs;
     if (busy || !quiet) {
       wait();
@@ -255,11 +274,14 @@ export class SlowQueue {
     const latest =
       job.interjection ||
       Boolean(current && (current.id === job.answerId || (current.filler && current.parentId === job.answerId)));
+    // Straight after its own fast answer it simply goes on, in its own words (10-28: a fixed "具体来说，" 13 times
+    // sounded mechanical); later, after others spoke, it names the topic it is returning to.
     let prefix = '';
     if (!latest && item.topic) prefix = '关于刚才「' + item.topic + '」，';
     host.speak(item, { prefix, via: 'after_answer' });
   }
 
+  // Waits for a gap after a newer question (raised hand on screen); never dropped into the chat just for that.
   defer(item: QueuedItem, reason: string): void {
     const host = this.#host;
     this.drop(item);
@@ -283,6 +305,7 @@ export class SlowQueue {
 
   syncHand(): void {
     const host = this.#host;
+    // Only while no newer question is being handled (user 10-26): a new question takes the screen entirely.
     const latest = host.latestAnswerId();
     const newer = (i: QueuedItem) => {
       if (i.job.answerId === latest) return false;
@@ -303,6 +326,8 @@ export class SlowQueue {
     }
   }
 
+  // Someone calls on Nexus ("Nexus，你说", the name alone, or an empty press of the button) while its hand is
+  // up: it speaks right away.
   raisedItem(): QueuedItem | null {
     const host = this.#host;
     const candidates = this.items().filter(
@@ -378,6 +403,8 @@ export class SlowQueue {
     host.speak(item, { prefix, via: 'quiet_gap' });
   }
 
+  // The raised hand is seen (10-26 live test: a corner label went unnoticed): a large badge on the screen that
+  // stays until it is spoken or given up, and one line in the meeting chat when the hand goes up.
   #showHand(item: QueuedItem): void {
     const host = this.#host;
     this.syncHand();
@@ -391,6 +418,8 @@ export class SlowQueue {
     }
   }
 
+  // "回到刚才「X」，" (X = the slow brain's topic name, never the raw question) only when someone else has spoken since Nexus's answer; straight after its own words it just
+  // goes on (replay: no "我的判断是" either — the slow brain's first sentence is the judgement).
   #othersSpoke(item: QueuedItem): boolean {
     const job = item.job;
     const turn = job.turn as QueuedTurn;

@@ -93,6 +93,7 @@ export type FactCorrectionHost = {
 
 const transcriptChars = 4000;
 
+// A spoken correction always leads its chat message, word for word (replay C12-3 r54: it was dropped as "already in the detail").
 export const correctionVersion = (speech: unknown, chat: unknown): string => {
   const c = String(chat || '').trim();
   const sp = String(speech || '').trim();
@@ -115,9 +116,16 @@ export class FactCorrection {
     this.#host = host;
   }
 
+  // ---------- spoken correction of the fast answer ----------
+  // The fast mouth stated a fact wrongly (status, number, name, date, whether something exists): once its
+  // answer is done, the same strict check as the in-meeting correction runs on it; a confirmed error is
+  // corrected aloud at the next quiet moment — "更正一下：" plus one sentence — not bound by the
+  // supplement's time window. Views and supplements keep their own rules.
   checkSpokenAnswer(turn: CheckedTurn): void {
     const host = this.#host;
     if (!this.#checkAnswer || turn.kind !== 'answer' || !turn.spoken) return;
+    // Kept so the closing word can wait for it (replay C12 r54: the check landed 0.2 s after an "add" and was said
+    // on its own — a third turn).
     turn.checkPending = Promise.resolve(
       this.#checkAnswer({
         answerId: turn.id,
@@ -129,6 +137,7 @@ export class FactCorrection {
     )
       .then((found) => {
         if (!found?.speech || !host.isRunning()) return;
+        // The closing word still to come (or still deciding) takes it in; already said a correction: nothing more.
         if (host.closerOwns(turn) && (host.isSlowRunning(turn.id) || turn.slowFull)) {
           if (!turn.closed) {
             turn.checkFix = found.speech.replace(/^更正一下[：:]?/, '');
@@ -145,6 +154,10 @@ export class FactCorrection {
       .catch(() => {});
   }
 
+  // Nexus's own words checked against the meeting record and the slow brain's conclusion, once both the fast
+  // answer is spoken and the slow brain is done (it starts before the fast answer exists, so it cannot judge it
+  // itself). 10-27: "听到了" was false, the slow brain knew, and nobody heard a correction. A found error is
+  // said aloud at the next quiet moment, whatever the question was (user: "说错了必须要更正").
   selfCheckAnswer(turn: CheckedTurn): void {
     const host = this.#host;
     if (host.closerOwns(turn)) return;
@@ -175,6 +188,8 @@ export class FactCorrection {
       .catch(() => {});
   }
 
+  // A participant stated a company fact wrongly (user 10-27: "其他人说错的可以举手说，还是要敢说"): Nexus raises its
+  // hand and says it at the next quiet moment; the chat already holds the written note with its source.
   raiseFromParticipant({ speech, topic = '核对一个事实' }: { speech: string; topic?: string }): boolean {
     const host = this.#host;
     if (!speech || !host.isRunning()) return false;
@@ -200,6 +215,8 @@ export class FactCorrection {
     return true;
   }
 
+  // A follow-up now owns the spoken answer. Old corrections stay available in
+  // writing, but cannot arrive late and repeat (or correct) the follow-up.
   retire(turn: CheckedTurn, text: string): void {
     const host = this.#host;
     if (turn.retiredCorrectionPosted || !host.canUseAnswer(turn)) return;
