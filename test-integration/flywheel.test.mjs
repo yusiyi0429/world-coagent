@@ -8,6 +8,7 @@ import { getObject, getObjectEvents } from '../packages/world/src/read.ts';
 import { getSourceConnection } from '../packages/world/src/sources.ts';
 import { WorldReader } from '../packages/session/src/world.mjs';
 import { readinessDecision } from '../packages/meeting/src/fast-readiness.mjs';
+import { buildStandingBrief } from '../packages/meeting/src/standing-brief.mjs';
 import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
@@ -195,6 +196,13 @@ test('a meeting statement about a granted Task returns to world and answers a la
   );
 
   const reader = new WorldReader({ client: read, includeContext: true });
+  const brief = await buildStandingBrief({ world: reader, topic: title + '最新进展如何？' });
+  assert.ok(
+    brief.text.includes(statement),
+    'next meeting brief: ' + JSON.stringify({ companyContext: brief.companyContext?.map((s) => s.objectId) }),
+  );
+  assert.ok(brief.companyContext.some((s) => s.objectId === taskId && s.text.includes(statement)));
+  assert.equal(await reader.revalidate(brief.companyContext), true);
   const retrieved = [];
   const services = {
     ...createMockServices(),
