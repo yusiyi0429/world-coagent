@@ -56,7 +56,7 @@ import {
 import { meetingHotwords, wakeHotwords, legacyRealtimeHotwords } from '@nexus/meeting/hotwords.mjs';
 import { correctTerms, expandQuery } from '@nexus/meeting/glossary.mjs';
 import { validateMeetingInput } from '@nexus/meeting/input-scope.mjs';
-import { sourceReferences } from '@nexus/meeting/model-dialogue.mjs';
+import { sourceReferences } from '@nexus/meeting/model-execution.mjs';
 
 export function realAdapters(env) {
   const player = new StreamPlayer({ rate: 24000 });

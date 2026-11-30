@@ -5,12 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { NativeEventCursor } from './native-cursor.mjs';
 import { appendFile, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  CALENDAR_DISCOVERY_WINDOW_MS,
-  calendarDiscoveryPending,
-  collectMeetingContext,
-  collectSharedHistory,
-} from './meeting-context-collector.mjs';
+import { CALENDAR_DISCOVERY_WINDOW_MS, calendarDiscoveryPending } from './calendar-discovery.mjs';
+import { collectMeetingContext, collectSharedHistory } from './meeting-context-collector.mjs';
 import { createNexusMeetingCli } from './meeting-identity.mjs';
 import { pathToFileURL } from 'node:url';
 

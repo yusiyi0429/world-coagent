@@ -14,7 +14,7 @@ import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { validateLiveConfig, worldOrigin } from '@nexus/config/env.mjs';
 import { fastslowRecordedEventTypes } from '@nexus/meeting/fastslow-event-policy.mjs';
-import { sourceReferences } from '@nexus/meeting/model-dialogue.mjs';
+import { sourceReferences } from '@nexus/meeting/model-execution.mjs';
 import { fromWorld } from '@nexus/meeting/briefing.mjs';
 import { TextDialog } from './text-dialog.mjs';
 import { createMockServices } from './mock-services.mjs';

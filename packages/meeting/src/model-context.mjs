@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { sourceReferences } from './model-dialogue.mjs';
+import { sourceReferences } from './model-execution.mjs';
 import { fromWorld, activeAnticipated, formatAnticipated } from './briefing.mjs';
 import { sourceLabel } from './standing-brief.mjs';
 const hash = (text) => createHash('sha256').update(String(text)).digest('hex');

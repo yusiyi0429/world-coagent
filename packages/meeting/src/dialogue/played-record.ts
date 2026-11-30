@@ -1,5 +1,5 @@
 import { heardText } from '../barge-in.mjs';
-import { sourceReferences } from '../model-dialogue.mjs';
+import { sourceReferences } from '../model-execution.mjs';
 
 type Sources = unknown[];
 

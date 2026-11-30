@@ -1,5 +1,37 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { sourceReferences } from './model-dialogue.mjs';
+
+export function sourceReferences(sources) {
+  return sources.map((source) =>
+    Object.fromEntries(
+      Object.entries({
+        id: source.id,
+        origin: source.origin,
+        objectId: source.objectId,
+        version: source.version ?? source.objectVersion,
+        objectVersion: source.objectVersion,
+        revisionId: source.revisionId,
+        contextKind: source.contextKind,
+        scopeId: source.scopeId,
+        contextQuestion: source.contextQuestion,
+        companyRequest: source.companyRequest,
+        classification: source.classification,
+        objectVersions: source.objectVersions,
+        asOf: source.asOf,
+        stale: source.stale,
+        meetingInstanceId: source.meetingInstanceId,
+        contextEpoch: source.contextEpoch,
+        documentId: source.documentId,
+        documentVersion: source.documentVersion,
+        contentDigest: source.contentDigest,
+        hash:
+          source.hash ??
+          createHash('sha256')
+            .update(String(source.text ?? ''))
+            .digest('hex'),
+      }).filter(([, value]) => value !== undefined),
+    ),
+  );
+}
 
 export function createExecutionCapture({
   context = {},

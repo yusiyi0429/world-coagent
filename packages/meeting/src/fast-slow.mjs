@@ -154,7 +154,8 @@ export const baseSystemRole = fastSystemRole();
 export const baseSpeakingStyle =
   '成熟、沉稳、有分量的男性同事。结论先行，句子短，一句一个意思，有分量不啰嗦，口语化，不念稿，不刻意热情。';
 
-import { selectDialogue, sourceReferences } from './model-dialogue.mjs';
+import { selectDialogue } from './model-dialogue.mjs';
+import { sourceReferences } from './model-execution.mjs';
 import { DeepResearch } from './dialogue/deep-research.ts';
 import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
 import { SlowQueue } from './dialogue/slow-queue.ts';
