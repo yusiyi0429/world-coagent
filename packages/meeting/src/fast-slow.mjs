@@ -166,13 +166,6 @@ const bigramOverlap = (a, b) => {
   return hit / small.size;
 };
 export const relay = (text) => '请逐字说出下面这段话，不加开场白、不加结尾、不改写：' + text;
-// Heard text of an interrupted answer stays relevant for a follow-up this long.
-const rms = (pcm) => {
-  let sum = 0;
-  const n = Math.floor(pcm.length / 2);
-  for (let i = 0; i < n * 2; i += 2) sum += pcm.readInt16LE(i) ** 2;
-  return n ? Math.sqrt(sum / n) : 0;
-};
 
 export function sessionConfig({
   speaker = 'zh_female_vv_jupiter_bigtts',
@@ -230,6 +223,7 @@ import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts
 import { SlowQueue } from './dialogue/slow-queue.ts';
 import { Interruption } from './dialogue/interruption.ts';
 import { PlayedRecord } from './dialogue/played-record.ts';
+import { AudioCapture } from './dialogue/audio-capture.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -345,15 +339,12 @@ export class FastSlowAgent {
       onEvent,
       onBoard,
       clock,
-      voiceThreshold,
       followUpMs,
       continuationGraceMs,
       firstAudioTimeoutMs,
       retrievalTimeoutMs,
       slowQuietMs,
       slowMaxWaitMs,
-      prerollMs,
-      ringMs,
       timers,
     });
     this.wake = new RegExp('(?:' + wakeNames.map(escape).join('|') + ')', 'i');
@@ -364,10 +355,8 @@ export class FastSlowAgent {
         ')[\\s\\p{P}]*',
       'iu',
     );
-    this.ring = [];
-    this.lastSentAt = -Infinity;
+    this.capture = new AudioCapture({ ringMs, prerollMs, voiceThreshold }, () => this.clock());
     this.feeding = false;
-    this.feedFrom = 0;
     this.lastWakeStart = -Infinity;
     this.contextGeneration = 0;
     this.realtimeGeneration = 0;
@@ -435,7 +424,7 @@ export class FastSlowAgent {
           bargeActive: this.interruption.hasActiveSegment(),
           pttHeld: this.pttHeld,
           pttWindow: this.pttWindow,
-          lastVoiceAt: this.lastVoiceAt,
+          lastVoiceAt: this.capture.lastVoiceAt,
           floorTakenAt: this.floorTakenAt,
         }),
         latestAnswerId: () => this.latestAnswerId,
@@ -453,7 +442,6 @@ export class FastSlowAgent {
     this.overflow = new Map();
     this.latestAnswerId = null;
     this.floorTakenAt = -Infinity;
-    this.lastVoiceAt = -Infinity;
     this.briefing = '';
     this.anticipated = [];
     this.rt = null;
@@ -828,10 +816,7 @@ export class FastSlowAgent {
   }
   // ---------- meeting audio ----------
   pushAudio(pcm, at = this.clock()) {
-    this.ring.push({ pcm, at });
-    const cutoff = at - this.ringMs;
-    while (this.ring.length && this.ring[0].at < cutoff) this.ring.shift();
-    if (rms(pcm) >= this.voiceThreshold) this.lastVoiceAt = this.clock();
+    this.capture.push(pcm, at);
     if (this.feeding) this.pump();
   }
   // Raw meeting audio in small chunks (lower latency than the 200 ms frames) for barge-in.
@@ -841,19 +826,11 @@ export class FastSlowAgent {
   pump() {
     const rt = this.rt;
     if (!rt?.ready) return;
-    for (const frame of this.ring) {
-      if (frame.at <= this.lastSentAt || frame.at + 200 < this.feedFrom) continue;
-      // The model expects small packets; 640 bytes = 20 ms at 16 kHz.
-      // After a push-to-talk release (plus tail) only silence goes in, so room talk never joins the question.
-      const pcm = this.pttCutAt != null && frame.at > this.pttCutAt ? Buffer.alloc(frame.pcm.length) : frame.pcm;
-      try {
-        for (let i = 0; i < pcm.length; i += 640) rt.pushAudio(pcm.subarray(i, i + 640));
-      } catch (error) {
-        this.emit('realtime.audio_failed', { code: error.code || 'REALTIME_AUDIO_FAILED' });
-        this.closeWindow('audio_failed');
-        return;
-      }
-      this.lastSentAt = frame.at;
+    try {
+      this.capture.feed(rt, this.pttCutAt);
+    } catch (error) {
+      this.emit('realtime.audio_failed', { code: error.code || 'REALTIME_AUDIO_FAILED' });
+      this.closeWindow('audio_failed');
     }
   }
   async openWindow(fromMs, reason) {
@@ -866,8 +843,7 @@ export class FastSlowAgent {
     const captureToken = Symbol();
     this.captureToken = captureToken;
     this.feeding = true;
-    this.feedFrom = fromMs - this.prerollMs;
-    this.lastSentAt = -Infinity;
+    this.capture.startFeed(fromMs);
     this.heard = false;
     this.liveQuestion = '';
     this.interruption.sync();
@@ -2350,7 +2326,7 @@ export class FastSlowAgent {
     const c = this.interjection;
     if (!c || c.processing) return;
     const now = this.clock(),
-      settled = now - c.lastTextAt >= this.interjectionQuietMs && now - this.lastVoiceAt >= 800;
+      settled = now - c.lastTextAt >= this.interjectionQuietMs && now - this.capture.lastVoiceAt >= 800;
     if (!settled && now - c.start < 10000) {
       this.interjectionTimer = this.timers.setTimeout(() => this.checkInterjection(), 300);
       return;
@@ -2456,10 +2432,8 @@ export class FastSlowAgent {
     this.resetEarlier();
     this.played.reset();
     this.latestAnswerId = null;
-    this.ring = [];
-    this.lastSentAt = -Infinity;
+    this.capture.reset();
     this.lastWakeStart = -Infinity;
-    this.lastVoiceAt = -Infinity;
     this.floorTakenAt = -Infinity;
     this.lastStopStart = undefined;
   }
@@ -3636,7 +3610,7 @@ export class FastSlowAgent {
                 this.cancelPrepared(turn, 'source_context_changed');
                 throw Object.assign(Error('Prepared source changed'), { name: 'AbortError' });
               }
-              if (!started && turn.via === 'quiet_gap' && this.clock() - this.lastVoiceAt < this.slowQuietMs) {
+              if (!started && turn.via === 'quiet_gap' && this.clock() - this.capture.lastVoiceAt < this.slowQuietMs) {
                 turn.done = true;
                 this.timers.clearTimeout(this.firstAudioTimer);
                 this.slowQueue.putFirst(turn.item);

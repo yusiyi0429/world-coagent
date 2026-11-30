@@ -41,7 +41,7 @@ export function isPttHeld(agent) {
 }
 
 export function bufferedAudioFrames(agent) {
-  return agent.ring.length;
+  return agent.capture.bufferedFrames;
 }
 
 export function openQuestionWindow(agent, at, reason) {
