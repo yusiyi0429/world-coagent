@@ -6,6 +6,7 @@ import { AuricleVad, HOP, FRAME_LEN } from '../packages/meeting/src/auricle-vad.
 import { TurnMachine, BargeInDetector, heardText, cutAt } from '../packages/meeting/src/barge-in.mjs';
 import { StreamPlayer } from '../packages/meeting/src/stream-player.mjs';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { openQuestionWindow } from './helpers/fast-slow-internals.mjs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const f32 = (name) => {
@@ -385,7 +386,7 @@ test('name and "停" still interrupt as before, and the heard part is recorded',
 
 test('no barge-in while the question window is open or during a wake acknowledgement', async () => {
   const { agent, player, vad } = await speakingAgent();
-  agent.openWindow(Date.now(), 'test');
+  openQuestionWindow(agent, Date.now(), 'test');
   feed(agent, vad, rep(0.9, 12));
   assert.equal(player.ducks, 0);
   assert.equal(player.aborts, 0);

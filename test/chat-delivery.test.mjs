@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { postToChat } from './helpers/fast-slow-internals.mjs';
 
 function setup(onChat) {
   const events = [];
@@ -20,7 +21,7 @@ function setup(onChat) {
 
 test('accepting a browser outbox message does not claim it was posted to meeting chat', () => {
   const { agent, events, job } = setup(() => 'outbox-1');
-  agent.toChat(job, '合成消息', 'synthetic');
+  postToChat(agent, job, '合成消息', 'synthetic');
   assert.equal(
     events.some((event) => event.type === 'chat.posted'),
     false,
@@ -34,7 +35,7 @@ test('only an explicit trusted posted receipt creates a delivered chat fact', as
     messageId: 'message-1',
     text: '实际合成正文',
   }));
-  agent.toChat(job, '合成消息', 'synthetic');
+  postToChat(agent, job, '合成消息', 'synthetic');
   await new Promise((resolve) => setImmediate(resolve));
   const delivery = events.find((event) => event.type === 'answer.delivered')?.payload;
   assert.equal(delivery?.status, 'chat_posted');

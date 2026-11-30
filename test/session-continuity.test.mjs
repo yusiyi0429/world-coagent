@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import {
+  bufferedAudioFrames,
+  finishSpokenAnswer,
+  interject,
+  markSpeaking,
+  prefetchedRetrieval,
+  replacePrefetchedRetrieval,
+  sendSupplementToChat,
+  setCurrentTurn,
+  useRealtime,
+} from './helpers/fast-slow-internals.mjs';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -42,15 +53,11 @@ function fixture(overrides = {}) {
 
 test('next question receives delivered answer history only within the current audience scope', async () => {
   const { agent, slowRequests, changeScope } = fixture();
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('刚才定了哪两件事？', { byButton: true });
   const turn = agent.turn;
   turn.spoken = '第一件周三交付。第二件周五复盘。';
-  turn.firstAudioAt = agent.clock();
-  agent.audioStats(turn).writtenBytes = 640;
-  agent.speaking = true;
-  agent.allowedReplies.add('audio');
-  agent.onTtsEnded({ reply_id: 'audio' }, true);
+  finishSpokenAnswer(agent);
   await flush();
   await agent.handleQuestion('第二件是谁负责？', { byButton: true });
   assert.match(slowRequests.at(-1).deliveryHistory, /第二件周五复盘/);
@@ -67,7 +74,7 @@ test('withdrawal blocks an in-flight visual from showing or posting overflow', a
         resolveVisual = resolve;
       }),
   });
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('画个表', { byButton: true });
   await agent.handleQuestion('这题算了', { byButton: true });
   resolveVisual({ board: { kind: 'table', title: '旧表', overflow: { count: 1, text: '旧题内容' } } });
@@ -87,13 +94,13 @@ test('keyboard stop silences the pending answer while preserving its verified wr
         resolveSlow = resolve;
       }),
   });
-  agent.rt = {
+  useRealtime(agent, {
     ready: true,
     ragText() {},
     textQuery() {
       assert.fail('Stopped answer reopened audio');
     },
-  };
+  });
   await agent.handleQuestion('请分析进度', { byButton: true });
   assert.equal(agent.hush(), true);
   resolveSlow({ supplement: true, speech: '进展已核对', chat: '测试依据' });
@@ -110,7 +117,7 @@ test('a delayed visual cannot use a previous audience even without another quest
         resolveVisual = resolve;
       }),
   });
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('画个表', { byButton: true });
   changeScope();
   resolveVisual({ board: { kind: 'table', title: '旧权限表' } });
@@ -126,13 +133,13 @@ test('exact voice controls distinguish pausing speech from cancelling a question
   const { agent, chat } = fixture({
     slowBrain: (input) => new Promise((resolve) => pending.push({ input, resolve })),
   });
-  agent.rt = {
+  useRealtime(agent, {
     ready: true,
     ragText() {},
     textQuery() {
       assert.fail('Voice control restarted output');
     },
-  };
+  });
   await agent.handleQuestion('请分析第一个问题', { byButton: true });
   agent.onContextEntry({ text: 'Nexus，先别说。', startMs: 1 });
   assert.equal(pending[0].input.signal.aborted, false);
@@ -151,24 +158,20 @@ test('exact voice controls distinguish pausing speech from cancelling a question
 
 test('a completed reset discards the earlier delivered answer and the captured audio buffer', async () => {
   const { agent, slowRequests } = fixture();
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('刚才是谁负责？', { byButton: true });
   const turn = agent.turn;
   turn.spoken = '之前是小李。';
-  turn.firstAudioAt = agent.clock();
-  agent.audioStats(turn).writtenBytes = 640;
-  agent.speaking = true;
-  agent.allowedReplies.add('audio');
-  agent.onTtsEnded({ reply_id: 'audio' }, true);
+  finishSpokenAnswer(agent);
   await flush();
   agent.pushAudio(Buffer.alloc(640));
   agent.stop('operator_reset');
   agent.resetConversation();
   assert.equal(agent.rt, null);
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('现在是谁负责？', { byButton: true });
   assert.equal(slowRequests.at(-1).deliveryHistory, '');
-  assert.equal(agent.ring.length, 0);
+  assert.equal(bufferedAudioFrames(agent), 0);
 });
 
 test('a correction whose retrieval finishes after reset does not launch research in the next context', async () => {
@@ -180,9 +183,8 @@ test('a correction whose retrieval finishes after reset does not launch research
       }),
   });
   const now = agent.clock();
-  agent.turn = { id: 'prior-answer', kind: 'answer', body: '什么时候发版？', done: true };
-  agent.beginInterjection({ start: now - 11000, texts: new Map([[now - 11000, '补充一下，是十二月发版']]) });
-  agent.checkInterjection();
+  setCurrentTurn(agent, { id: 'prior-answer', kind: 'answer', body: '什么时候发版？', done: true });
+  interject(agent, { start: now - 11000, texts: new Map([[now - 11000, '补充一下，是十二月发版']]) });
   assert.ok(release);
   agent.stop('operator_reset');
   agent.resetConversation();
@@ -193,7 +195,7 @@ test('a correction whose retrieval finishes after reset does not launch research
 
 test('continue references the interrupted question and avoids treating its planned tail as heard', async () => {
   const { agent, slowRequests } = fixture();
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('请比较青岚的两个方案', { byButton: true });
   const turn = agent.turn;
   turn.firstAudioAt = agent.clock();
@@ -202,7 +204,7 @@ test('continue references the interrupted question and avoids treating its plann
     { text: '未播的第二点。', samples: 320 },
   ];
   turn.playedBefore = 320;
-  agent.speaking = true;
+  markSpeaking(agent);
   agent.hush();
   await agent.handleQuestion('继续说', { byButton: true });
   assert.match(slowRequests.at(-1).question, /青岚的两个方案/);
@@ -212,7 +214,7 @@ test('continue references the interrupted question and avoids treating its plann
 
 test('continue after a pause before the first audio returns to the original question', async () => {
   const { agent, slowRequests } = fixture();
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   await agent.handleQuestion('请比较青岚的两个方案', { byButton: true });
   assert.equal(agent.hush(), true);
   await agent.handleQuestion('继续说', { byButton: true });
@@ -224,7 +226,8 @@ test('interrupted text fallback keeps the origin audience and source checks', ()
   const origin = { id: 'a', preparedContext: 1 };
   const job = { turn: origin, answerId: 'a', question: '第一题' };
   changeScope();
-  agent.supplementToChat(
+  sendSupplementToChat(
+    agent,
     { parentId: 'a', question: '第一题', speech: '过期的答案', detail: '过期的依据', item: { job } },
     'stop_key',
   );
@@ -239,15 +242,15 @@ test('stale retrieval cannot clear a new question prefetch after reset', async (
         release = resolve;
       }),
   });
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   const first = agent.handleQuestion('旧题', { byButton: true });
   agent.stop('operator_reset');
   agent.resetConversation();
   const newer = { query: '新题' };
-  agent.prefetched = newer;
+  replacePrefetchedRetrieval(agent, newer);
   release([]);
   await first;
-  assert.equal(agent.prefetched, newer);
+  assert.equal(prefetchedRetrieval(agent), newer);
 });
 
 test('session message window keeps stable roles and clears its scope on reset', async () => {

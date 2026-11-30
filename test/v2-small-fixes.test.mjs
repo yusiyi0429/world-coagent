@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { WorldReader } from '../packages/session/src/world.mjs';
 import { createWorldClient } from '../packages/world/src/client.ts';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import {
+  interceptQuestionWindow,
+  settlePreparedSpeech,
+  speakQueued,
+  useRealtime,
+} from './helpers/fast-slow-internals.mjs';
 
 test('World search keeps the requested month separate from the current-month cache', async () => {
   const periods = [];
@@ -47,10 +53,10 @@ function fixture() {
       await onAudio(Buffer.alloc(640));
     },
   });
-  agent.rt = { ready: true, ragText: (items) => regenerations.push(items), close: async () => {} };
-  agent.openWindow = async (_at, reason) => {
+  useRealtime(agent, { ready: true, ragText: (items) => regenerations.push(items), close: async () => {} });
+  interceptQuestionWindow(agent, async (_at, reason) => {
     windows.push(reason);
-  };
+  });
   return { agent, spoken, windows, regenerations };
 }
 
@@ -58,8 +64,7 @@ test('verified fast answer is spoken literally without asking the realtime model
   const { agent, spoken, regenerations } = fixture();
   try {
     await agent.handleQuestion('哪天复盘？');
-    await agent.turn.preparedPending;
-    await agent.audioChain;
+    await settlePreparedSpeech(agent);
     assert.deepEqual(spoken, ['周五复盘。']);
     assert.deepEqual(regenerations, []);
   } finally {
@@ -71,7 +76,8 @@ test('finished first Sonnet answer opens a follow-up window unless the question 
   for (const byButton of [false, true]) {
     const { agent, windows } = fixture();
     try {
-      agent.speakQueued(
+      speakQueued(
+        agent,
         {
           speech: '正式状态是验收中。',
           firstAnswer: true,
@@ -85,8 +91,7 @@ test('finished first Sonnet answer opens a follow-up window unless the question 
         },
         { queued: false },
       );
-      await agent.turn.preparedPending;
-      await agent.audioChain;
+      await settlePreparedSpeech(agent);
       assert.deepEqual(windows, byButton ? [] : ['follow_up']);
     } finally {
       await agent.close();

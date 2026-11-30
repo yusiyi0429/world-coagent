@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { finishSpokenAnswer, useRealtime } from './helpers/fast-slow-internals.mjs';
 import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
@@ -70,7 +71,7 @@ function setup(model, options = {}) {
       if (fastslowRecordedEventTypes.includes(type)) session.append('fastslow.' + type, payload);
     },
   });
-  agent.rt = { ready: true, ragText() {} };
+  useRealtime(agent, { ready: true, ragText() {} });
   return { agent, session, bodies, revoke: () => audienceVersion++ };
 }
 async function deliverFirst(fixture) {
@@ -79,11 +80,7 @@ async function deliverFirst(fixture) {
   await flush();
   const turn = agent.turn;
   turn.spoken = '第一步核对，第二步复盘。';
-  turn.firstAudioAt = agent.clock();
-  agent.audioStats(turn).writtenBytes = 640;
-  agent.speaking = true;
-  agent.allowedReplies.add('audio');
-  agent.onTtsEnded({ reply_id: 'audio' }, true);
+  finishSpokenAnswer(agent);
   await flush();
 }
 

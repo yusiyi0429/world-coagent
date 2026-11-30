@@ -5,6 +5,7 @@ import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createDeepThinker } from '../packages/meeting/src/deep-think.mjs';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { earlierSummary, updateEarlierSummary } from './helpers/fast-slow-internals.mjs';
 import { createInputControls } from '../packages/meeting/src/input-controls.mjs';
 
 test('same-context process recreation does not silently restore temporary material overrides', () => {
@@ -29,14 +30,14 @@ test('new summaries retain source-entry identities and the exact summarized rang
     slowTranscriptChars: 100,
   });
   t.after(() => agent.close());
-  agent.updateEarlier([
+  updateEarlierSummary(agent, [
     { id: 'entry-one', payload: { startMs: 1000, text: '公开合成早期发言'.repeat(250) } },
     { id: 'entry-two', payload: { startMs: 100000, text: '当前讨论'.repeat(250) } },
   ]);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(agent.earlier?.lineage);
-  assert.ok(agent.earlier.lineage.sourceEntryIds.includes('entry-one'));
-  assert.equal(agent.earlier.lineage.range.end, agent.earlier.coveredChars);
+  assert.ok(earlierSummary(agent)?.lineage);
+  assert.ok(earlierSummary(agent).lineage.sourceEntryIds.includes('entry-one'));
+  assert.equal(earlierSummary(agent).lineage.range.end, earlierSummary(agent).coveredChars);
 });
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const answer = (model) =>

@@ -4,6 +4,7 @@ import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
 import { createPersistenceEngine } from '../packages/session/src/persistence.mjs';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { isPttHeld, useRealtime } from './helpers/fast-slow-internals.mjs';
 import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -109,28 +110,28 @@ test('an unresolved execution observer does not block stop or PTT release', asyn
       if (type === 'model.execution') return new Promise(() => {});
     },
   });
-  agent.rt = {
+  useRealtime(agent, {
     ready: true,
     ragText() {},
     pushAudio() {
       return true;
     },
-  };
+  });
   await agent.handleQuestion('合成问题', { byButton: true });
   await flush();
   assert.ok(events.some((event) => event.type === 'model.execution'));
   assert.ok(events.some((event) => event.type === 'slow.finished'));
   agent.stop('stop_key');
-  agent.rt = {
+  useRealtime(agent, {
     ready: true,
     ragText() {},
     pushAudio() {
       return true;
     },
-  };
+  });
   assert.equal(agent.pttDown(), true);
   assert.equal(agent.pttUp(), true);
-  assert.equal(agent.pttHeld, false);
+  assert.equal(isPttHeld(agent), false);
   assert.ok(events.some((event) => event.type === 'ptt.up'));
   agent.stop('operator_reset');
 });

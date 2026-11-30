@@ -3,6 +3,7 @@ import { MeetingStore } from '../../packages/session/src/store.mjs';
 import { MeetingSession } from '../../packages/session/src/session.mjs';
 import { readExecutionFromStore } from '../../packages/session/src/execution-archive.mjs';
 import { FastSlowAgent } from '../../packages/meeting/src/fast-slow.mjs';
+import { useRealtime } from '../helpers/fast-slow-internals.mjs';
 import { createSlowBrain } from '../../packages/meeting/src/slow-brain.mjs';
 import { validateMeetingInput } from '../../packages/meeting/src/input-scope.mjs';
 import { fastslowRecordedEventTypes } from '../../packages/meeting/src/fastslow-event-policy.mjs';
@@ -86,7 +87,7 @@ const agent = new FastSlowAgent({
     if (fastslowRecordedEventTypes.includes(type)) session.append('fastslow.' + type, payload);
   },
 });
-agent.rt = { ready: true, ragText() {} };
+useRealtime(agent, { ready: true, ragText() {} });
 await agent.handleQuestion('恢复后新的合成问题', { byButton: true });
 await new Promise((resolve) => setImmediate(resolve));
 const restoredTool = session.messageWindow().toolCalls.find((call) => call.id === input.toolCallId);

@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import {
+  earlierSummary,
+  emitEvent,
+  isEarlierSummaryBusy,
+  resetEarlierSummary,
+  updateEarlierSummary,
+} from './helpers/fast-slow-internals.mjs';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { TextDialog } from '../apps/local/text-dialog.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
@@ -34,19 +41,19 @@ test('resetEarlier 后旧 summary 的 then/finally 不得污染新任务', async
       text: '第' + i + '轮讨论的既定内容' + '细节'.repeat(38),
     },
   }));
-  agent.updateEarlier(entries);
+  updateEarlierSummary(agent, entries);
   // 第一个摘要任务已启动并占用 busy
   assert.equal(pending.length, 1);
-  assert.equal(agent.earlierBusy, true);
-  agent.resetEarlier();
-  agent.updateEarlier(entries);
+  assert.equal(isEarlierSummaryBusy(agent), true);
+  resetEarlierSummary(agent);
+  updateEarlierSummary(agent, entries);
   assert.equal(pending.length, 2, '复位后必须能立刻启动新摘要任务');
-  assert.equal(agent.earlierBusy, true, '新任务运行中 busy 必须为真');
+  assert.equal(isEarlierSummaryBusy(agent), true, '新任务运行中 busy 必须为真');
   // 旧任务的 Promise 在复位之后才完成：不得写回旧摘要、不得发事件、不得清除新任务的 busy
   pending[0]('旧会议的摘要');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(agent.earlier, null, '旧 then 不得写回旧摘要');
-  assert.equal(agent.earlierBusy, true, '旧 finally 不得清除新任务的 earlierBusy');
+  assert.equal(earlierSummary(agent), null, '旧 then 不得写回旧摘要');
+  assert.equal(isEarlierSummaryBusy(agent), true, '旧 finally 不得清除新任务的 earlierBusy');
   assert.equal(
     events.some((e) => e.type === 'earlier.summarized'),
     false,
@@ -54,8 +61,8 @@ test('resetEarlier 后旧 summary 的 then/finally 不得污染新任务', async
   // 新任务正常完成：写回新摘要并解除 busy
   pending[1]('新会议的摘要');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(agent.earlier.text, '新会议的摘要');
-  assert.equal(agent.earlierBusy, false);
+  assert.equal(earlierSummary(agent).text, '新会议的摘要');
+  assert.equal(isEarlierSummaryBusy(agent), false);
   assert.equal(events.filter((e) => e.type === 'earlier.summarized').length, 1);
 });
 
@@ -76,7 +83,7 @@ test('emit 对 onEvent 异常保留不抛语义并记录结构化日志', async 
   const lines = [];
   console.error = (line) => lines.push(String(line));
   try {
-    agent.emit('answer.generated', { text: 'x' });
+    emitEvent(agent, 'answer.generated', { text: 'x' });
   } finally {
     console.error = original;
   }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createSlowBrain } from '../packages/meeting/src/slow-brain.mjs';
 import { FastSlowAgent, sessionConfig } from '../packages/meeting/src/fast-slow.mjs';
+import { useRealtime } from './helpers/fast-slow-internals.mjs';
 import {
   RealtimeDialog,
   ClientEvent,
@@ -173,7 +174,7 @@ test('fast prompt preparation reaches the actual realtime StartSession and is fr
   assert.equal(await agent.ensure(), first);
   assert.equal(prepared, 1);
   agent.resetConversation();
-  agent.rt = null;
+  useRealtime(agent, null);
   await first.close();
   await agent.ensure();
   assert.equal(sessions[1].dialog.system_role, 'BASE_FAST\nSYNTHETIC_FAST_V8');

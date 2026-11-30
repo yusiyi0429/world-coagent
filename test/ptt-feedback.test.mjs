@@ -4,6 +4,16 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import {
+  bufferedAudioFrames,
+  raiseCorrection,
+  receiveAsr,
+  receiveAsrEnded,
+  receiveAsrInfo,
+  recentHeard,
+  rememberHeard,
+  startVisual,
+} from './helpers/fast-slow-internals.mjs';
 import { StreamPlayer } from '../packages/meeting/src/stream-player.mjs';
 import { MeetingBoard } from '../packages/meeting/src/board.mjs';
 
@@ -82,7 +92,7 @@ test('PTT edges update the orb immediately and late ASR cannot switch release ba
   assert.deepEqual(board.value.rows, []);
   assert.equal(agent.pttUp(), true);
   assert.equal(board.value.phase, 'thinking');
-  agent.onAsr({ results: [{ text: '还在到达的转录' }] });
+  receiveAsr(agent, { results: [{ text: '还在到达的转录' }] });
   assert.equal(board.value.phase, 'thinking');
   await advance(4900);
   assert.equal(board.value.phase, 'listening');
@@ -99,8 +109,8 @@ test('PTT release consumes the same 2500ms feedback budget including tail, with 
   agent.pttDown();
   agent.pttUp();
   await advance(850);
-  agent.onAsr({ results: [{ text: '请分析发布风险。' }] });
-  agent.onAsrEnded();
+  receiveAsr(agent, { results: [{ text: '请分析发布风险。' }] });
+  receiveAsrEnded(agent);
   await advance(50);
   const feedback = events.find((event) => event.type === 'answer.receipt_audio');
   assert.deepEqual(budgets, [1600]);
@@ -125,8 +135,8 @@ test('the current question displays actual World and web stages, while old callb
   });
   agent.pttDown();
   agent.pttUp();
-  agent.onAsr({ results: [{ text: '请分析发布风险。' }] });
-  agent.onAsrEnded();
+  receiveAsr(agent, { results: [{ text: '请分析发布风险。' }] });
+  receiveAsrEnded(agent);
   await advance(900);
   assert.equal(board.value.label, '正在查公司本体');
   finishWorld([]);
@@ -251,8 +261,8 @@ test('a synthesized receipt rejected by the sink is reported as a playback failu
   });
   agent.pttDown();
   agent.pttUp();
-  agent.onAsr({ results: [{ text: '请分析发布风险。' }] });
-  agent.onAsrEnded();
+  receiveAsr(agent, { results: [{ text: '请分析发布风险。' }] });
+  receiveAsrEnded(agent);
   await advance(900);
   assert.equal(
     events.some((event) => event.type === 'answer.receipt_audio'),
@@ -284,9 +294,9 @@ test('voice summary prepares its receipt during World retrieval and still waits 
   });
   agent.onContextEntry({ text: 'Nexus，总结一下刚才的讨论。', startMs: 10000 });
   await flush();
-  agent.onAsrInfo({ question_id: 'summary' });
-  agent.onAsr({ results: [{ text: 'Nexus，总结一下刚才的讨论。' }] });
-  agent.onAsrEnded();
+  receiveAsrInfo(agent, { question_id: 'summary' });
+  receiveAsr(agent, { results: [{ text: 'Nexus，总结一下刚才的讨论。' }] });
+  receiveAsrEnded(agent);
 
   await flush();
   assert.equal(typeof prepareAudio, 'function');
@@ -323,16 +333,16 @@ test('resuming a voice summary cancels its early receipt and preserves the compl
   });
   agent.onContextEntry({ text: 'Nexus，总结一下刚才的讨论。', startMs: 10000 });
   await flush();
-  agent.onAsrInfo({ question_id: 'first' });
-  agent.onAsr({ results: [{ text: 'Nexus，总结一下刚才的讨论。' }] });
-  agent.onAsrEnded();
+  receiveAsrInfo(agent, { question_id: 'first' });
+  receiveAsr(agent, { results: [{ text: 'Nexus，总结一下刚才的讨论。' }] });
+  receiveAsrEnded(agent);
   await advance(1000);
   assert.ok(events.some((event) => event.type === 'answer.receipt_requested'));
   assert.ok(!events.some((event) => event.type === 'answer.receipt_audio'));
 
-  agent.onAsrInfo({ question_id: 'continued' });
-  agent.onAsr({ results: [{ text: '重点是交付风险。' }] });
-  agent.onAsrEnded();
+  receiveAsrInfo(agent, { question_id: 'continued' });
+  receiveAsr(agent, { results: [{ text: '重点是交付风险。' }] });
+  receiveAsrEnded(agent);
   await flush();
   finishFirst([]);
   await advance(1499);
@@ -352,7 +362,7 @@ test('queued speech waits on the orb for two quiet seconds without raising a han
   const speech = Buffer.alloc(640);
   for (let offset = 0; offset < speech.length; offset += 2) speech.writeInt16LE(1000, offset);
   agent.pushAudio(speech);
-  agent.raiseCorrection({ speech: '这次交付条件要再确认。' });
+  raiseCorrection(agent, { speech: '这次交付条件要再确认。' });
   assert.equal(board.value.phase, 'waiting');
   assert.equal(board.value.label, '等待发言');
   assert.equal(board.value.hand ?? null, null);
@@ -373,7 +383,7 @@ test('queued speech waits on the orb for two quiet seconds without raising a han
 
 test('stopping a queued gap reply prevents later automatic speech', async () => {
   const { agent, board, events, advance } = fixture({ waitForSpeechGap: true });
-  agent.raiseCorrection({ speech: '这次交付条件要再确认。' });
+  raiseCorrection(agent, { speech: '这次交付条件要再确认。' });
   assert.equal(board.value.phase, 'waiting');
   assert.equal(agent.hush(), true);
   await advance(2500);
@@ -404,7 +414,7 @@ test('speech during synthesis returns the pending answer to the gap queue before
   });
   const speech = Buffer.alloc(640);
   for (let offset = 0; offset < speech.length; offset += 2) speech.writeInt16LE(1000, offset);
-  agent.raiseCorrection({ speech: '这次交付条件要再确认。' });
+  raiseCorrection(agent, { speech: '这次交付条件要再确认。' });
   await advance(2000);
   assert.equal(attempts, 1);
   agent.pushAudio(speech);
@@ -475,23 +485,25 @@ test('switching meetings clears prior heard speech, pending visuals and realtime
   const { agent, board, flush } = fixture();
   const oldRealtime = await agent.ensure();
   let resolveVisual;
-  agent.visualGen = () =>
-    new Promise((resolve) => {
-      resolveVisual = resolve;
-    });
   const turn = { id: 'old-question', body: '画表格', startedAt: 10000 };
-  agent.latestAnswerId = turn.id;
-  agent.startVisual(turn, { sources: [], entries: [] });
+  startVisual(
+    agent,
+    turn,
+    () =>
+      new Promise((resolve) => {
+        resolveVisual = resolve;
+      }),
+  );
   agent.pushAudio(Buffer.alloc(640), 10000);
-  agent.lastHeard = { question: '旧问题', heard: '旧答案', at: 10000, complete: false };
-  assert.equal(agent.recentHeard().heard, '旧答案');
+  rememberHeard(agent, { question: '旧问题', heard: '旧答案', at: 10000, complete: false });
+  assert.equal(recentHeard(agent).heard, '旧答案');
   agent.stop('meeting_switched');
   agent.resetConversation();
   resolveVisual({ board: { kind: 'table', rows: [['旧会议资料']] } });
   oldRealtime.emit('asr', { results: [{ text: '旧会议迟到的转录' }] });
   await flush();
-  assert.equal(agent.recentHeard(), null);
-  assert.equal(agent.ring.length, 0);
+  assert.equal(recentHeard(agent), null);
+  assert.equal(bufferedAudioFrames(agent), 0);
   assert.equal(agent.rt, null);
   assert.equal(board.value.rows.length, 0);
 });

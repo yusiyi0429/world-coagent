@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { FastSlowAgent } from '../packages/meeting/src/fast-slow.mjs';
+import { isPttHeld } from './helpers/fast-slow-internals.mjs';
 
 // The keyboard mic's second button (✗) makes Nexus stop at once: agent.hush().
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -127,7 +128,7 @@ test('stop key while a question is being asked or prepared drops it', async () =
   s.rt().emit('asr', { results: [{ text: '十月目标是什么' }] });
   assert.equal(s.agent.hush(), true);
   assert.equal(s.agent.feeding, false);
-  assert.equal(s.agent.pttHeld, false);
+  assert.equal(isPttHeld(s.agent), false);
   assert.equal(s.agent.pttUp(), false, 'the button release after a stop does nothing');
   s.rt().emit('asrEnded', {});
   await wait(100);
