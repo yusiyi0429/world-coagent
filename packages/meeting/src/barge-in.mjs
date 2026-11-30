@@ -192,6 +192,16 @@ export class BargeInDetector {
   }
 }
 
+// Backchannels and fillers never count as taking the floor.
+export const fillerOnly =
+  /^(?:嗯|恩|呃|额|啊|哦|噢|喔|唔|诶|欸|哎|对|是|好|行|嗯哼|好的|是的|对的|没错|可以|ok|okay|yes|yeah)+$/iu;
+// Characters of real speech in a transcript: CJK characters plus Latin words, fillers ignored.
+export function spokenChars(text) {
+  const t = String(text || '').replace(/[\s\p{P}\p{S}]+/gu, '');
+  if (!t || fillerOnly.test(t)) return 0;
+  return (t.match(/\p{Script=Han}/gu) || []).length + (String(text).match(/[A-Za-z0-9]+/g) || []).length;
+}
+
 // Heard-text accounting, after auricle web/src/heard.ts heardText(): given each sentence's
 // text and audio samples and how many samples were actually played, return what was heard.
 // Chinese is cut per character (no spaces); Latin runs are cut at the last word boundary.

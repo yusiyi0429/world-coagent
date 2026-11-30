@@ -12,7 +12,7 @@ import {
 } from './briefing.mjs';
 import { briefAgeSec, briefSource } from './standing-brief.mjs';
 import { ClientEvent } from './realtime-dialog.mjs';
-import { BargeInDetector, heardText } from './barge-in.mjs';
+import { BargeInDetector, fillerOnly, heardText, spokenChars } from './barge-in.mjs';
 import { correctTerms } from './glossary.mjs';
 import { personaPrompt } from './persona.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
@@ -50,15 +50,6 @@ export const defaultWakeNames = [
   '耐克瑟斯',
   '耐克斯',
 ];
-// Backchannels and fillers never count as taking the floor.
-const fillerOnly =
-  /^(?:嗯|恩|呃|额|啊|哦|噢|喔|唔|诶|欸|哎|对|是|好|行|嗯哼|好的|是的|对的|没错|可以|ok|okay|yes|yeah)+$/iu;
-// Characters of real speech in a transcript: CJK characters plus Latin words, fillers ignored.
-export function spokenChars(text) {
-  const t = String(text || '').replace(/[\s\p{P}\p{S}]+/gu, '');
-  if (!t || fillerOnly.test(t)) return 0;
-  return (t.match(/\p{Script=Han}/gu) || []).length + (String(text).match(/[A-Za-z0-9]+/g) || []).length;
-}
 const pauseSpeechOnly = /^(?:先别说|先不说|先不讲|别说了|停|停一下|停下|先停|可以了|好了好了?|stop)(?:吧|啊|哈)?$/iu;
 const deliveryHistoryLimit = 600;
 const resumePreviousOnly = /^(?:请)?(?:你|您)?(?:继续|接着)(?:说|讲|回答)?(?:吧|啊|一下)?$/u;
@@ -239,6 +230,7 @@ import { selectDialogue, sourceReferences } from './model-dialogue.mjs';
 import { DeepResearch } from './dialogue/deep-research.ts';
 import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
 import { SlowQueue } from './dialogue/slow-queue.ts';
+import { Interruption } from './dialogue/interruption.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -334,13 +326,7 @@ export class FastSlowAgent {
       checkWaitMs,
       lateSourcesMs,
       interjectionQuietMs,
-      bargeConfirmMs,
       bargeMinChars,
-      bargeGraceMs,
-      bargeMaxDuckMs,
-      bargeGapMs,
-      bargeDuckChars,
-      sentenceFinishMaxMs,
       followUpWindowMs,
       maxSlowRunning,
       onChat,
@@ -396,6 +382,22 @@ export class FastSlowAgent {
     this.revalidateSources = revalidateSources;
     this.messageWindow = messageWindow;
     this.lastReceipt = '';
+    this.interruption = new Interruption(
+      vad ? (onVoice) => new BargeInDetector({ vad, onEvent: onVoice }) : null,
+      { bargeConfirmMs, bargeMinChars, bargeGraceMs, bargeMaxDuckMs, bargeGapMs, bargeDuckChars, sentenceFinishMaxMs },
+      {
+        clock: () => this.clock(),
+        emit: (type, payload) => this.emit(type, payload),
+        setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+        clearTimeout: (timer) => this.timers.clearTimeout(timer),
+        player: () => this.player,
+        floor: () => ({ speaking: this.speaking, feeding: this.feeding, turn: this.turn }),
+        countDuck: () => this.metrics.ducks++,
+        playedSamples: (turn) => this.playedSamples(turn),
+        takeFloor: (segment) => this.beginInterjection(segment),
+        yieldFloor: (reason) => this.yieldFloor(reason),
+      },
+    );
     this.speaking = false;
     this.turn = null;
     this.replies = new Map();
@@ -431,7 +433,7 @@ export class FastSlowAgent {
           turn: this.turn,
           feeding: this.feeding,
           heard: this.heard,
-          bargeActive: Boolean(this.bargeSeg && !this.bargeSeg.ignored),
+          bargeActive: this.interruption.hasActiveSegment(),
           pttHeld: this.pttHeld,
           pttWindow: this.pttWindow,
           lastVoiceAt: this.lastVoiceAt,
@@ -510,7 +512,6 @@ export class FastSlowAgent {
         queue: this.slowQueue,
       },
     );
-    this.bargeIn = vad ? new BargeInDetector({ vad, onEvent: (type, payload) => this.onBargeIn(type, payload) }) : null;
   }
   get waitingGapItem() {
     return this.slowQueue.waitingGapItem;
@@ -520,7 +521,7 @@ export class FastSlowAgent {
   }
   set speaking(on) {
     this._speaking = Boolean(on);
-    this.syncBargeIn();
+    this.interruption.sync();
   }
 
   // ---------- realtime connection ----------
@@ -828,14 +829,7 @@ export class FastSlowAgent {
   }
   // Raw meeting audio in small chunks (lower latency than the 200 ms frames) for barge-in.
   pushVoice(pcm) {
-    if (this.bargeIn)
-      try {
-        this.bargeIn.push(pcm);
-        this.checkBargeIn();
-      } catch (error) {
-        this.bargeIn = null;
-        this.emit('bargein.failed', { code: error.code || 'VAD_FAILED', message: String(error.message).slice(0, 200) });
-      }
+    this.interruption.pushVoice(pcm);
   }
   pump() {
     const rt = this.rt;
@@ -869,7 +863,7 @@ export class FastSlowAgent {
     this.lastSentAt = -Infinity;
     this.heard = false;
     this.liveQuestion = '';
-    this.syncBargeIn();
+    this.interruption.sync();
     this.armFollowUp();
     this.emit('window.opened', { reason });
     if (reason === 'wake') this.onBoard({ phase: 'hearing', label: '在听，请说' });
@@ -897,7 +891,7 @@ export class FastSlowAgent {
     this.pttWindow = false;
     this.pttCutAt = null;
     this.timers.clearTimeout(this.followTimer);
-    this.syncBargeIn();
+    this.interruption.sync();
     this.emit('window.closed', { reason });
     if (reason === 'realtime_unavailable' || reason === 'audio_failed') {
       this.pttHeld = false;
@@ -937,7 +931,7 @@ export class FastSlowAgent {
   onContextEntry(entry) {
     if (!this.feeding && this.handleSpokenControl(entry)) return;
     if (this.holdBack(entry)) return;
-    this.noteBargeSpeech(entry);
+    this.interruption.noteSpeech(entry);
     this.noteInterjection(entry);
     if (this.summarizeEarlier && this.clock() - (this.earlierCheckAt || 0) > 60000) {
       this.earlierCheckAt = this.clock();
@@ -2022,7 +2016,7 @@ export class FastSlowAgent {
               ? this.thinkingBoard(turn)
               : { phase: 'speaking', label: turn.kind === 'slow' && !turn.firstAnswer ? '补充看法' : '我的看法' };
             this.onBoard(status);
-            this.syncBargeIn();
+            this.interruption.sync();
           }
         });
         if (stats) {
@@ -2313,110 +2307,6 @@ export class FastSlowAgent {
   // ---------- barge-in ----------
   // Only a playing answer or supplement yields; during a wake acknowledgement or while the
   // question window is open, the speaker is talking to Nexus and the question logic handles it.
-  bargeInEligible() {
-    const turn = this.turn;
-    return Boolean(this.speaking && !this.feeding && turn && !turn.done && turn.kind !== 'wake' && turn.firstAudioAt);
-  }
-  syncBargeIn() {
-    const on = this.bargeInEligible?.() ?? false;
-    this.bargeIn?.setAgentPlaying(on);
-    if (!on) {
-      this.timers.clearTimeout(this.bargeGapTimer);
-      this.bargeSeg = null;
-      this.restoreVolume('not_speaking');
-    }
-  }
-  // One voice segment heard while Nexus speaks: {start, confirmed (VAD), texts by utterance, ignored}.
-  onBargeIn(type) {
-    const now = this.clock();
-    if (type === 'duck') {
-      if (!this.bargeInEligible()) return;
-      // A breath between phrases (<= bargeGapMs) continues the same segment and its timing.
-      if (this.bargeSeg?.endedAt && now - this.bargeSeg.endedAt <= this.bargeSeg.gapMs) {
-        this.timers.clearTimeout(this.bargeGapTimer);
-        this.bargeSeg.endedAt = null;
-        this.checkBargeIn();
-        return;
-      }
-      // Voice that starts in Nexus's first second is the asker finishing, not someone taking the floor.
-      const early = now - (this.turn.firstAudioAt || 0) < this.bargeGraceMs;
-      this.bargeSeg = { start: now, confirmed: false, texts: new Map(), ignored: early };
-      // Volume goes down only once the transcription shows real words (noise and "嗯/对" never duck).
-      if (early) this.emit('bargein.ignored', { answerId: this.turn.id, reason: 'first_second' });
-    } else if (type === 'interrupt') {
-      if (this.bargeSeg) this.bargeSeg.confirmed = true;
-    } else if (type === 'unduck' || type === 'speech_end' || type === 'misfire') {
-      // The voice stopped before it counted as taking the floor: after a short gap Nexus carries on.
-      const seg = this.bargeSeg;
-      if (!seg) return;
-      seg.endedAt = now;
-      this.timers.clearTimeout(this.bargeGapTimer);
-      // Long enough already: the transcription lags the voice by up to a second, so wait for its words.
-      seg.gapMs = seg.confirmed && now - seg.start >= this.bargeConfirmMs ? this.bargeConfirmMs : this.bargeGapMs;
-      this.bargeGapTimer = this.timers.setTimeout(() => {
-        if (this.bargeSeg === seg && seg.endedAt) {
-          this.bargeSeg = null;
-          this.restoreVolume('voice_ended');
-        }
-      }, seg.gapMs);
-      return;
-    }
-    this.checkBargeIn();
-  }
-  lowerVolume() {
-    if (this.ducked) return;
-    this.ducked = true;
-    this.duckedAt = this.clock();
-    this.metrics.ducks++;
-    this.player.duck?.().catch(() => {});
-    this.emit('bargein.duck', { answerId: this.turn?.id || null, kind: this.turn?.kind || null });
-  }
-  restoreVolume(reason) {
-    if (!this.ducked) return;
-    // Finishing the sentence before yielding: stay at half volume until the stop.
-    if (this.turn?.finishing && !this.turn.done && reason !== 'not_speaking') return;
-    this.ducked = false;
-    this.player.unduck?.().catch(() => {});
-    this.emit('bargein.resumed', {
-      answerId: this.turn?.id || null,
-      duckedMs: this.clock() - this.duckedAt,
-      reason,
-      chars: this.bargeChars?.() ?? 0,
-    });
-  }
-  // Streaming transcripts (partial or final) that started around the voice segment are its words.
-  noteBargeSpeech(entry) {
-    const seg = this.bargeSeg;
-    if (!seg || seg.ignored || !entry?.text) return;
-    const startMs = Number(entry.startMs);
-    if (Number.isFinite(startMs) && startMs < seg.start - 1500) return;
-    seg.texts.set(Number.isFinite(startMs) ? startMs : 'latest', String(entry.text));
-    if (!this.ducked && this.bargeInEligible() && this.bargeChars() >= this.bargeDuckChars) this.lowerVolume();
-    this.checkBargeIn();
-  }
-  bargeChars() {
-    const seg = this.bargeSeg;
-    return seg ? [...seg.texts.values()].reduce((n, t) => n + spokenChars(t), 0) : 0;
-  }
-  // Stop only when someone has clearly taken the floor: sustained speech AND real words.
-  checkBargeIn() {
-    const seg = this.bargeSeg;
-    if (!seg || seg.ignored || this.turn?.finishing || !this.bargeInEligible()) return;
-    // How long they talked: up to now, or up to the pause if they have stopped for a moment.
-    const now = this.clock(),
-      lasted = (seg.endedAt ?? now) - seg.start;
-    if (seg.confirmed && lasted >= this.bargeConfirmMs && this.bargeChars() >= this.bargeMinChars) {
-      this.bargeSeg = null;
-      this.beginInterjection(seg);
-      this.yieldAfterSentence('barge_in');
-      return;
-    }
-    // Long voice without words (music, noise, a far-away conversation): give the volume back.
-    if (now - seg.start >= this.bargeMaxDuckMs && this.ducked) {
-      seg.ignored = true;
-      this.restoreVolume('no_words');
-    }
-  }
   // Someone cut in without calling Nexus. Usually people talking among themselves, but it may be the asker
   // correcting or adding to the question ("我是说……财务状况"); the rule counts that whether or not Nexus is
   // named. What they say is collected until they finish, then the slow brain judges it against the question
@@ -2523,39 +2413,6 @@ export class FastSlowAgent {
     if (c.previous && c.previous.awaiting === c.turn.id) c.previous.awaiting = null;
     this.emit('interjection.dropped', { answerId: c.previous?.answerId || null, reason });
   }
-  // Someone took the floor: Nexus does not stop mid-sentence. The sentence being said finishes at half
-  // volume (at most sentenceFinishMaxMs), no new sentence starts, then it yields. Explicit stops (name,
-  // button, stop key, "停") stay immediate.
-  yieldAfterSentence(reason) {
-    const turn = this.turn;
-    if (!turn || turn.done || turn.finishing) return;
-    const wait = this.sentenceRemainingMs(turn);
-    if (wait <= 150) {
-      this.yieldFloor(reason);
-      return;
-    }
-    turn.finishing = true;
-    this.lowerVolume();
-    this.emit('bargein.finishing_sentence', {
-      answerId: turn.kind === 'slow' ? turn.parentId : turn.id,
-      kind: turn.kind,
-      ms: Math.round(wait),
-    });
-    this.timers.clearTimeout(this.finishTimer);
-    this.finishTimer = this.timers.setTimeout(() => {
-      if (this.turn === turn && !turn.done) this.yieldFloor(reason);
-    }, wait);
-  }
-  // Audio left in the sentence being played (sentences are known by their received samples).
-  sentenceRemainingMs(turn) {
-    const played = this.playedSamples(turn);
-    let end = 0;
-    for (const seg of turn.segments || []) {
-      end += seg.samples || 0;
-      if (end > played) break;
-    }
-    return Math.min(this.sentenceFinishMaxMs, Math.max(0, ((end - played) * 1000) / (this.player.rate || 24000)));
-  }
   // Someone took the floor: fade out and keep what they heard. The slow brain goes on; its result
   // follows the normal rules (spoken at a quiet moment, else to the chat). Only the name reopens the window.
   yieldFloor(reason) {
@@ -2564,7 +2421,7 @@ export class FastSlowAgent {
     this.recordHeard(turn, reason);
     turn.done = true;
     turn.superseded = true;
-    this.ducked = false;
+    this.interruption.dropDuck();
     turn.timing && (turn.timing.interruptedAt ??= this.clock());
     this.timers.clearTimeout(this.firstAudioTimer);
     this.keepSlow(reason);
@@ -4028,21 +3885,7 @@ export class FastSlowAgent {
         : null,
       firstAnswer: this.firstAnswerStats(),
       metrics: this.metrics,
-      bargeIn: this.bargeIn
-        ? {
-            enabled: true,
-            ducked: Boolean(this.ducked),
-            lastProbability: this.bargeIn.lastP,
-            segment: this.bargeSeg
-              ? {
-                  ms: this.clock() - this.bargeSeg.start,
-                  confirmed: this.bargeSeg.confirmed,
-                  chars: this.bargeChars(),
-                  ignored: this.bargeSeg.ignored,
-                }
-              : null,
-          }
-        : { enabled: false },
+      bargeIn: this.interruption.state(),
     };
   }
   // Question end (model's end-of-speech) → first answer audio played, over the last 50 answers.
