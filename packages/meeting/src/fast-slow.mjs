@@ -238,6 +238,7 @@ export const baseSpeakingStyle =
 import { selectDialogue, sourceReferences } from './model-dialogue.mjs';
 import { DeepResearch } from './dialogue/deep-research.ts';
 import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
+import { SlowQueue } from './dialogue/slow-queue.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -319,8 +320,6 @@ export class FastSlowAgent {
     Object.assign(this, {
       redact,
       knownNames,
-      raiseNotice,
-      waitForSpeechGap,
       waitBeforeReceipt,
       slowExtraSources,
       speechMaxChars,
@@ -328,14 +327,8 @@ export class FastSlowAgent {
       earlierAfterMs,
       earlierEveryMs,
       slowTranscriptChars,
-      raisedQuietMs,
-      slowGiveUpMs,
-      slowAfterAnswerMs,
-      slowDeepWindowMs,
       slowPadAfterMs,
-      raiseExpireMs,
       pttRejoinMs,
-      correctionExpireMs,
       closer,
       closerTimeoutMs,
       checkWaitMs,
@@ -348,7 +341,6 @@ export class FastSlowAgent {
       bargeGapMs,
       bargeDuckChars,
       sentenceFinishMaxMs,
-      slowSpeakWindowMs,
       followUpWindowMs,
       maxSlowRunning,
       onChat,
@@ -414,8 +406,47 @@ export class FastSlowAgent {
     this.guardAudio = null;
     this.rejectedReplies = new Set();
     this.providerReplyRejected = false;
-    this.slowQueue = [];
-    this.backlog = [];
+    this.slowQueue = new SlowQueue(
+      {
+        waitForSpeechGap,
+        raiseNotice,
+        slowQuietMs,
+        raisedQuietMs,
+        slowGiveUpMs,
+        raiseExpireMs,
+        correctionExpireMs,
+        slowAfterAnswerMs,
+        slowDeepWindowMs,
+        slowSpeakWindowMs,
+      },
+      {
+        clock: () => this.clock(),
+        emit: (type, payload) => this.emit(type, payload),
+        showBoard: (patch) => this.onBoard(patch),
+        setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+        clearTimeout: (timer) => this.timers.clearTimeout(timer),
+        isRunning: () => this.running,
+        floor: () => ({
+          speaking: this.speaking,
+          turn: this.turn,
+          feeding: this.feeding,
+          heard: this.heard,
+          bargeActive: Boolean(this.bargeSeg && !this.bargeSeg.ignored),
+          pttHeld: this.pttHeld,
+          pttWindow: this.pttWindow,
+          lastVoiceAt: this.lastVoiceAt,
+          floorTakenAt: this.floorTakenAt,
+        }),
+        latestAnswerId: () => this.latestAnswerId,
+        isSlowRunning: (answerId) => this.slowJobs.has(answerId),
+        canUseAnswer: (turn, sources) => this.canUseAnswer(turn, sources),
+        speak: (item, options) => this.speakQueued(item, options),
+        giveUp: (item, reason) => this.giveUp(item, reason),
+        toChat: (job, text, reason) => this.toChat(job, text, reason),
+        hasChat: () => Boolean(this.onChat),
+        queueChat: (job, text, reason) => this.queueChat(job, text, reason),
+      },
+    );
     this.slowJobs = new Map();
     this.pendingClose = new Set();
     this.overflow = new Map();
@@ -460,12 +491,7 @@ export class FastSlowAgent {
       earlierFor: (entries) => this.earlierFor(entries),
       isRunning: () => this.running,
       isPlaying: (turn) => this.turn === turn && !turn.done,
-      queueSpeech: (item) => {
-        if (this.latestAnswerId === item.job.answerId) this.slowQueue.push(item);
-        else this.backlog.push(item);
-        this.raiseHand(item, 'deep_ready');
-        this.trySlow();
-      },
+      queue: this.slowQueue,
       toChat: (job, text, reason) => this.toChat(job, text, reason),
     });
     this.factCorrection = new FactCorrection(
@@ -481,15 +507,13 @@ export class FastSlowAgent {
         latestAnswerId: () => this.latestAnswerId,
         closerOwns: (turn) => Boolean(this.closer) && !turn.bypassCloser,
         isSlowRunning: (answerId) => this.slowJobs.has(answerId),
-        putFirst: (item) => this.slowQueue.unshift(item),
-        putLast: (item) => this.slowQueue.push(item),
-        raiseHand: (item, reason) => this.raiseHand(item, reason),
-        trySlow: () => this.trySlow(),
-        queuedItems: () => [...this.slowQueue, ...this.backlog],
-        dropItem: (item) => this.dropItem(item),
+        queue: this.slowQueue,
       },
     );
     this.bargeIn = vad ? new BargeInDetector({ vad, onEvent: (type, payload) => this.onBargeIn(type, payload) }) : null;
+  }
+  get waitingGapItem() {
+    return this.slowQueue.waitingGapItem;
   }
   get speaking() {
     return this._speaking;
@@ -729,19 +753,14 @@ export class FastSlowAgent {
     if (!this.turn || this.turn.done) {
       const empty = !this.heard;
       this.closeWindow(empty ? 'ptt_no_speech' : 'ptt_unfinished');
-      if (empty) this.speakRaised();
+      if (empty) this.slowQueue.speakRaised();
     }
   }
   hush(reason = 'stop_key') {
     const turn = this.turn;
-    const answerId = turn?.parentId ?? turn?.id ?? this.slowQueue[0]?.job.answerId ?? this.backlog[0]?.job.answerId;
+    const answerId = turn?.parentId ?? turn?.id ?? this.slowQueue.items()[0]?.job.answerId;
     const active = Boolean(
-      this.speaking ||
-        (turn && !turn.done) ||
-        this.slowQueue.length ||
-        this.backlog.length ||
-        this.slowJobs.size ||
-        this.feeding,
+      this.speaking || (turn && !turn.done) || this.slowQueue.items().length || this.slowJobs.size || this.feeding,
     );
     const origin = turn?.item?.job.turn ?? turn;
     const question = origin?.body ?? turn?.question;
@@ -750,7 +769,7 @@ export class FastSlowAgent {
     }
     this.discardCapture(reason);
     this.timers.clearTimeout(this.firstAudioTimer);
-    this.timers.clearTimeout(this.slowTimer);
+    this.slowQueue.clearRetry();
     if (turn) {
       turn.voicePaused = true;
       if (turn.item?.job.turn) turn.item.job.turn.voicePaused = true;
@@ -781,7 +800,7 @@ export class FastSlowAgent {
       this.supplementToChat(turn, reason);
     }
     if (turn) this.releaseDeferred(turn);
-    this.trySlow();
+    this.slowQueue.trySpeak();
     return active;
   }
   discardCapture(reason) {
@@ -1035,11 +1054,11 @@ export class FastSlowAgent {
     else this.onBoard({ phase: 'hearing', label: this.byButton() ? '可以说了' : '在听', question: text });
     // Speculative retrieval while the person is still talking.
     this.timers.clearTimeout(this.prefetchTimer);
-    if (!this.raisedItem() && !this.calledTurnPending())
+    if (!this.slowQueue.raisedItem() && !this.calledTurnPending())
       this.prefetchTimer = this.timers.setTimeout(() => this.prefetch(text), 350);
   }
   prefetch(text) {
-    if (this.raisedItem() || this.calledTurnPending()) return;
+    if (this.slowQueue.raisedItem() || this.calledTurnPending()) return;
     if (!this.companyAvailable()) return;
     const query = this.stripWake(text);
     if (!query || this.prefetched?.query === query) return;
@@ -1120,7 +1139,7 @@ export class FastSlowAgent {
       this.stripWake(question) &&
       canContinue &&
       !callOn.test(this.stripWake(question).replace(/[\s\p{P}]+/gu, '')) &&
-      !(this.raisedItem() && handInvitation(question, { wake: this.wake }))
+      !(this.slowQueue.raisedItem() && handInvitation(question, { wake: this.wake }))
     ) {
       // An unfinished sentence ("那你觉得……") gets a longer wait; people pause to think.
       this.emit('question.waiting_continuation', { question });
@@ -1184,7 +1203,7 @@ export class FastSlowAgent {
         this.emit('slow.hand_invitation_repeated', { answerId: this.turn.parentId });
         return;
       }
-      if (this.speakRaised({ invitation: question })) return;
+      if (this.slowQueue.speakRaised({ invitation: question })) return;
     }
     if (this.turn?.callHold) this.supersede('new_question_after_hand_invitation');
     if (this.micCheckFragment(body)) {
@@ -1197,7 +1216,7 @@ export class FastSlowAgent {
       !body ||
       /^(?:在吗|你在吗|在不在|听得到吗)?[\s\p{P}]*$/u.test(body) ||
       /^[\s\p{P}]*[a-z]{1,6}[\s\p{P}]*$/iu.test(body);
-    if (bare && this.speakRaised({ invitation: question })) return;
+    if (bare && this.slowQueue.speakRaised({ invitation: question })) return;
     const turn = {
       id: randomUUID(),
       contextGeneration: this.contextGeneration,
@@ -1238,7 +1257,7 @@ export class FastSlowAgent {
     this.latestAnswerId = turn.id;
     this.factCorrection.retireStale();
     const previous = this.relateToPendingSlow(turn);
-    this.syncHand();
+    this.slowQueue.syncHand();
     // Three screens per question (user 10-26): the default orb (now labelled), the fast screen, the slow screen.
     this.onBoard({ clearAnswer: true, phase: 'thinking', label: '正在思考', question: body });
     const feedbackRemaining = () => Math.max(0, this.fastFeedbackMs - (this.clock() - (releasedAt ?? turn.startedAt)));
@@ -1548,7 +1567,7 @@ export class FastSlowAgent {
         this.sentenceAllowed = false;
         this.speaking = false;
         if (turn.preparedValid?.()) this.preparedToChat(turn, 'literal_first_audio_timeout');
-        this.trySlow();
+        this.slowQueue.trySpeak();
         return;
       }
       if (turn.item?.notice) {
@@ -1561,7 +1580,7 @@ export class FastSlowAgent {
           outcome: 'failed',
           code: 'FIRST_AUDIO_TIMEOUT',
         });
-        this.trySlow();
+        this.slowQueue.trySpeak();
         return;
       }
       if (turn.readiness) {
@@ -2107,12 +2126,12 @@ export class FastSlowAgent {
       .then(() => {
         // Stopped or superseded while the tail was still playing (the model had already sent
         // everything): the stop owns this turn, and a newer turn may already be speaking.
-        if (!this.running || turn?.cancelled || turn?.superseded || turn?.done) return this.trySlow();
-        if (!turn || this.turn !== turn) return this.trySlow();
+        if (!this.running || turn?.cancelled || turn?.superseded || turn?.done) return this.slowQueue.trySpeak();
+        if (!turn || this.turn !== turn) return this.slowQueue.trySpeak();
         this.speaking = false;
         if (turn.controlledPrepared && !turn.preparedValid()) {
           this.cancelPrepared(turn, 'source_context_changed');
-          return this.trySlow();
+          return this.slowQueue.trySpeak();
         }
         turn.done = true;
         turn.timing.endedAt = this.clock();
@@ -2120,7 +2139,7 @@ export class FastSlowAgent {
           const stats = this.audioStats(turn);
           if (!stats.writtenBytes || stats.writeErrors || turn.playbackFailed) {
             this.preparedToChat(turn, 'literal_playback_failed');
-            return this.trySlow();
+            return this.slowQueue.trySpeak();
           }
         }
         if (turn.item?.notice) {
@@ -2131,7 +2150,7 @@ export class FastSlowAgent {
             outcome: turn.item.notice.spoken ? 'spoken' : 'failed',
           });
           this.onBoard({ phase: 'listening', label: '继续听会' });
-          return this.trySlow();
+          return this.slowQueue.trySpeak();
         }
         if (turn.readiness?.action === 'think') {
           const receipt = turn.spoken;
@@ -2139,7 +2158,7 @@ export class FastSlowAgent {
           this.emit('answer.deferred', { answerId: turn.id, receipt });
           this.onBoard(turn.researchFailed ? { phase: 'error', label: '这次没能核对完成' } : this.thinkingBoard(turn));
           this.releaseDeferred(turn);
-          return this.trySlow();
+          return this.slowQueue.trySpeak();
         }
         if (turn.kind === 'answer' || (turn.kind === 'slow' && !turn.filler)) this.rememberDelivery(turn);
         if (turn.kind === 'answer') {
@@ -2186,7 +2205,7 @@ export class FastSlowAgent {
           (turn.kind === 'slow' && turn.firstAnswer && !turn.item?.job.turn?.byButton);
         if (completedVoiceQuestion && !turn.playbackFailed && this.wakeMode !== 'ptt')
           this.openWindow(this.clock(), 'follow_up');
-        this.trySlow();
+        this.slowQueue.trySpeak();
       });
   }
   // The video canvas follows the fast mouth sentence by sentence; the slow brain later replaces it with a richer view.
@@ -2256,10 +2275,10 @@ export class FastSlowAgent {
     const turn = this.turn;
     const answerId = this.speaking ? (turn?.parentId ?? turn?.id) : this.latestAnswerId;
     this.stop('withdrawn', { answerId });
-    this.trySlow();
+    this.slowQueue.trySpeak();
   }
   stop(reason, { answerId = null } = {}) {
-    this.waitingGapItem = null;
+    this.slowQueue.waitingGapItem = null;
     this.dropGuardAudio();
     this.dropInterjection(reason);
     this.discardCapture(reason);
@@ -2555,7 +2574,7 @@ export class FastSlowAgent {
     this.speaking = false;
     this.player.abort().catch(() => {});
     this.onBoard({ phase: 'listening', label: '你先说' });
-    this.trySlow();
+    this.slowQueue.trySpeak();
   }
   playedSamples(turn) {
     return (turn.playedBefore || 0) + (this.player.playedSamples?.() ?? 0);
@@ -2767,7 +2786,7 @@ export class FastSlowAgent {
       this.emit('slow.outcome', { answerId: turn.id, outcome: 'not_needed', reason: 'no_supplement' });
       return;
     }
-    this.slowQueue.push({
+    this.slowQueue.putLast({
       job,
       speech: result.speech,
       chat: result.chat || '',
@@ -2777,7 +2796,7 @@ export class FastSlowAgent {
       firstAnswer: turn.readiness?.action === 'think',
       ...(result.fix ? { fix: true } : {}),
     });
-    this.trySlow();
+    this.slowQueue.trySpeak();
   }
   // A receipt is not an answer to be corrected. The researched result uses the
   // existing yield/raised-hand path as the first substantive answer.
@@ -2936,7 +2955,7 @@ export class FastSlowAgent {
         const t = item.notice.turn;
         if (t?.firstAudioAt) return;
         item.job.cancelled = true;
-        agent.dropItem(item);
+        agent.slowQueue.drop(item);
         if (t && agent.turn === t) {
           t.noticeController?.abort();
           t.cancelled = true;
@@ -2947,14 +2966,14 @@ export class FastSlowAgent {
           agent.speaking = false;
           agent.dropGuardAudio();
           agent.player.abort().catch(() => {});
-          agent.trySlow();
+          agent.slowQueue.trySpeak();
         }
       },
     };
     item.notice.cancel = handle.cancel;
-    this.slowQueue.unshift(item);
+    this.slowQueue.putFirst(item);
     this.emit('notice.queued', { reason });
-    this.trySlow();
+    this.slowQueue.trySpeak();
     return handle;
   }
 
@@ -2964,11 +2983,7 @@ export class FastSlowAgent {
   // with new information (rethought once), or the meeting ends. Every decision is an event with a reason.
   // Everything still to be given: thinking, ready to speak, or held for a newer question's verdict.
   slowWork() {
-    const jobs = new Set([
-      ...this.slowJobs.values(),
-      ...this.slowQueue.map((item) => item.job),
-      ...this.backlog.map((item) => item.job),
-    ]);
+    const jobs = new Set([...this.slowJobs.values(), ...this.slowQueue.items().map((item) => item.job)]);
     for (const job of this.slowJobs.values()) if (job.previous?.held && !job.previous.settled) jobs.add(job.previous);
     return [...jobs];
   }
@@ -2996,15 +3011,13 @@ export class FastSlowAgent {
         this.pendingClose.delete(turn);
         this.emit('slow.cancelled', { answerId: turn.id, reason });
       }
-    for (const item of [...this.slowQueue, ...this.backlog])
+    for (const item of this.slowQueue.items())
       if (match(item.job)) {
         item.job.cancelled = true;
         this.emit('slow.cancelled', { answerId: item.job.answerId, reason });
         if (!item.correction) this.outcome(item, 'dropped', reason);
       }
-    this.slowQueue = this.slowQueue.filter((item) => !item.job.cancelled);
-    this.backlog = this.backlog.filter((item) => !item.job.cancelled);
-    this.syncHand();
+    this.slowQueue.dropCancelled();
   }
   // Result given in writing instead of speech; nothing is posted when there is nothing to say.
   toChat(job, text, reason) {
@@ -3095,11 +3108,11 @@ export class FastSlowAgent {
     }
     // Results already waiting to be spoken: the one that may be followed up is held; the others wait for a gap
     // after the new question (Nexus is a senior participant: the chat is only the fallback, user 10-23).
-    for (const item of this.slowQueue.splice(0)) {
+    for (const item of this.slowQueue.takeReady()) {
       if (item.job === previous)
         previous.held = { speech: item.speech, chat: item.chat || '', topic: item.topic || '' };
       else if (item.correction) this.giveUp(item, 'new_question');
-      else this.defer(item, 'new_question');
+      else this.slowQueue.defer(item, 'new_question');
     }
     return previous;
   }
@@ -3120,14 +3133,14 @@ export class FastSlowAgent {
         const held = previous.held;
         previous.held = null;
         if (held.speech) {
-          this.slowQueue.push({
+          this.slowQueue.putLast({
             job: previous,
             speech: held.speech,
             chat: held.chat || '',
             topic: held.topic || '',
             readyAt: this.clock(),
           });
-          this.trySlow();
+          this.slowQueue.trySpeak();
         }
       }
       return;
@@ -3157,11 +3170,11 @@ export class FastSlowAgent {
       return;
     }
     if (held.speech) {
-      this.defer(
+      this.slowQueue.defer(
         { job, speech: held.speech, chat: held.chat || '', topic: held.topic || '', readyAt: this.clock() },
         reason,
       );
-      this.trySlow();
+      this.slowQueue.trySpeak();
     } else this.postHeld(job, held, reason);
   }
   postHeld(job, held, reason) {
@@ -3618,220 +3631,10 @@ export class FastSlowAgent {
         this.factCorrection.selfCheckAnswer(turn);
       });
   }
-  // A ready conclusion is said (user 10-23: the slow brain's thinking is meant to be heard; the chat is only
-  // the fallback). Right after the fast answer it follows on; later, or once others talk, Nexus raises a hand
-  // and speaks at a gap; a thought overtaken by a newer question waits in the backlog for a gap after it.
-  // The chat gets it only when no gap came for raiseExpireMs, Nexus leaves, speaking failed, or the room
-  // said "先不展开". "停 / 算了" drops it.
-  trySlow() {
-    this.timers.clearTimeout(this.slowTimer);
-    this.syncHand();
-    const fromBacklog = !this.slowQueue.length;
-    const item = this.slowQueue[0] || this.backlog[0];
-    if (!this.running) return;
-    if (!item) {
-      if (this.waitingGapItem) {
-        this.waitingGapItem = null;
-        if (!this.speaking && !this.feeding && (!this.turn || this.turn.done))
-          this.onBoard({ phase: 'listening', label: '继续听会' });
-      }
-      return;
-    }
-    if (item.job.voicePaused || item.job.turn?.voicePaused) {
-      this.dropItem(item);
-      if (!item.job.noChat && this.canUseAnswer(item.job.turn, item.job.inputSources))
-        this.giveUp(item, 'speech_paused');
-      return this.trySlow();
-    }
-    if (this.waitForSpeechGap) return this.trySpeechGap(item, fromBacklog);
-    const job = item.job,
-      now = this.clock();
-    if (item.correction) {
-      if (item.notice && (job.cancelled || !item.notice.valid())) {
-        job.cancelled = true;
-        this.dropItem(item);
-        return this.trySlow();
-      }
-      if (!item.notice && now - item.readyAt > this.correctionExpireMs) {
-        this.dropItem(item);
-        if (!job.noChat) this.toChat(job, item.speech, 'correction_expired');
-        this.syncHand();
-        return this.trySlow();
-      }
-      const busy =
-        this.speaking ||
-        (this.turn && !this.turn.done) ||
-        (this.feeding && this.heard) ||
-        Boolean(this.bargeSeg && !this.bargeSeg.ignored);
-      if (busy || now - this.lastVoiceAt < (job.others ? this.raisedQuietMs : this.slowQuietMs)) {
-        this.slowTimer = this.timers.setTimeout(() => this.trySlow(), 300);
-        return;
-      }
-      return this.speakQueued(item, { prefix: '', ...(job.others ? { via: 'raised_correction' } : {}) });
-    }
-    // Since Nexus's answer ended (or was cut off), has someone else said something real?
-    const answeredAt = job.turn.timing?.endedAt ?? job.turn.timing?.interruptedAt ?? job.questionEndedAt;
-    const busy =
-      this.speaking ||
-      (this.turn && !this.turn.done) ||
-      (this.feeding && this.heard) ||
-      Boolean(this.bargeSeg && !this.bargeSeg.ignored);
-    const wait = () => {
-      this.slowTimer = this.timers.setTimeout(() => this.trySlow(), 300);
-    };
-    // The conversation went to another question: this thought waits in the backlog for a gap after it.
-    if (!fromBacklog && (job.toChat || this.latestAnswerId !== job.answerId)) {
-      this.dropItem(item);
-      this.defer(item, 'topic_changed');
-      return this.trySlow();
-    }
-    // A result more than slowGiveUpMs after the question: not straight on, a raised hand.
-    if (!item.raised && item.readyAt - job.questionEndedAt > this.slowGiveUpMs) this.raiseHand(item, 'result_too_late');
-    // Hand raised (Nexus is a member of the meeting, not a footnote in the chat): spoken when someone calls
-    // on it (speakRaised), else at the first natural pause; only after raiseExpireMs without one, the chat.
-    if (item.raised) {
-      if (now - item.raisedAt > this.raiseExpireMs) {
-        this.dropItem(item);
-        this.giveUp(item, 'never_got_a_gap');
-        return this.trySlow();
-      }
-      // A backlog thought waits until the newer question has been answered in full.
-      if (fromBacklog && this.slowJobs.has(this.latestAnswerId)) return wait();
-      // Others were discussing: wait for a clear end of their round (raisedQuietMs), then step in with
-      // "我补一句"; a barge-in stops it like any supplement and the rest goes to the chat.
-      const discussed = this.othersSpoke(item);
-      if (busy || now - this.lastVoiceAt < (discussed ? this.raisedQuietMs : this.slowQuietMs)) return wait();
-      return this.speakQueued(item, {
-        prefix: discussed ? (item.topic ? '关于刚才的「' + item.topic + '」，' : '我补一句，') : '',
-        via: 'raised_pause',
-      });
-    }
-    // The window: a fact question within slowAfterAnswerMs of the end of the fast answer (a 20 s fast answer
-    // used to eat the whole window); an analysis question, whose fast answer is one sentence, until
-    // slowDeepWindowMs after the question (thinking takes up to 25 s, 95th percentile). slowSpeakWindowMs
-    // caps a fast answer that never came.
-    const answerEnd = job.turn.timing?.endedAt ?? job.turn.timing?.interruptedAt;
-    const late = job.deep
-      ? now - job.questionEndedAt > this.slowDeepWindowMs &&
-        (answerEnd == null ? job.turn.done : now - answerEnd > this.slowAfterAnswerMs)
-      : answerEnd != null
-        ? now - answerEnd > this.slowAfterAnswerMs
-        : job.turn.done && now - job.questionEndedAt > this.slowSpeakWindowMs;
-    // Too late, or someone else is talking now: raise a hand instead of dropping it into the chat.
-    if (late || this.floorTakenAt >= answeredAt) {
-      this.raiseHand(item, late ? 'too_late' : 'floor_taken');
-      return wait();
-    }
-    // When the fast mouth gave nothing, the slow result speaks as soon as nobody else is being answered.
-    const quiet = job.turn.fastFailed || now - this.lastVoiceAt >= this.slowQuietMs;
-    if (busy || !quiet) return wait();
-    const latest =
-      job.interjection ||
-      Boolean(
-        this.turn && (this.turn.id === job.answerId || (this.turn.filler && this.turn.parentId === job.answerId)),
-      );
-    // Straight after its own fast answer it simply goes on, in its own words (10-28: a fixed "具体来说，" 13 times
-    // sounded mechanical); later, after others spoke, it names the topic it is returning to.
-    return this.speakQueued(item, {
-      prefix: latest ? '' : item.topic ? '关于刚才「' + item.topic + '」，' : '',
-      via: 'after_answer',
-    });
-  }
-  trySpeechGap(item, fromBacklog) {
-    const { job } = item;
-    const now = this.clock();
-    if (job.cancelled || job.turn?.cancelled || (item.notice && !item.notice.valid())) {
-      this.dropItem(item);
-      return this.trySlow();
-    }
-    const expiresAt = item.readyAt + (item.correction ? this.correctionExpireMs : this.raiseExpireMs);
-    if (now >= expiresAt) {
-      this.dropItem(item);
-      if (item.notice || !job.noChat) this.giveUp(item, 'never_got_a_gap');
-      return this.trySlow();
-    }
-    if (!item.correction && !fromBacklog && (job.toChat || this.latestAnswerId !== job.answerId)) {
-      this.defer(item, 'topic_changed');
-      return this.trySlow();
-    }
-    const busy =
-      this.speaking ||
-      (this.turn && !this.turn.done) ||
-      this.pttHeld ||
-      this.pttWindow ||
-      (this.feeding && this.heard) ||
-      Boolean(this.bargeSeg && !this.bargeSeg.ignored) ||
-      (fromBacklog && this.slowJobs.has(this.latestAnswerId));
-    const lastVoiceAt = Number.isFinite(this.lastVoiceAt) ? this.lastVoiceAt : item.readyAt;
-    const quietRemaining = this.slowQuietMs - (now - lastVoiceAt);
-    if (busy || quietRemaining > 0) {
-      if (busy) this.waitingGapItem = null;
-      else if (this.waitingGapItem !== item) {
-        this.waitingGapItem = item;
-        this.onBoard({ phase: 'waiting', label: '等待发言' });
-      }
-      const nextCheck = busy ? 300 : Math.min(300, quietRemaining);
-      this.slowTimer = this.timers.setTimeout(() => this.trySlow(), Math.min(nextCheck, expiresAt - now));
-      return;
-    }
-    this.waitingGapItem = null;
-    this.onBoard({ phase: 'preparing', label: '准备发言' });
-    const prefix = item.correction ? '' : this.returnPrefix(item);
-    return this.speakQueued(item, { prefix, via: 'quiet_gap' });
-  }
-  // Waits for a gap after a newer question (raised hand on screen); never dropped into the chat just for that.
-  defer(item, reason) {
-    this.dropItem(item);
-    this.backlog.push(item);
-    this.emit('slow.deferred', { answerId: item.job.answerId, reason });
-    if (!this.waitForSpeechGap && !item.raised) {
-      item.raised = true;
-      item.raisedAt = this.clock();
-      this.emit('slow.hand_raised', { answerId: item.job.answerId, reason });
-      this.showHand(item);
-    }
-  }
-  dropItem(item) {
-    this.slowQueue = this.slowQueue.filter((x) => x !== item);
-    this.backlog = this.backlog.filter((x) => x !== item);
-    this.syncHand();
-  }
-  // The raised hand is seen (10-26 live test: a corner label went unnoticed): a large badge on the screen that
-  // stays until it is spoken or given up, and one line in the meeting chat when the hand goes up.
-  showHand(item) {
-    this.syncHand();
-    if (this.raiseNotice && this.onChat && !item.noticed) {
-      item.noticed = true;
-      this.queueChat(
-        { ...item.job, question: '' },
-        '✋ Nexus 有一个判断' + (item.topic ? '（关于「' + item.topic + '」）' : '') + '，叫我「Nexus 你说」',
-        'hand_raised',
-      );
-    }
-  }
-  syncHand() {
-    // Only while no newer question is being handled (user 10-26): a new question takes the screen entirely.
-    const latest = this.latestAnswerId,
-      newer = (i) =>
-        i.job.answerId !== latest &&
-        (this.slowJobs.has(latest) ||
-          (this.turn && !this.turn.done) ||
-          (this.feeding && this.heard) ||
-          this.slowQueue.some((x) => x.job.answerId === latest && !x.raised));
-    const up = [...this.slowQueue, ...this.backlog].find(
-      (i) => i.raised && (!i.correction || i.job.others) && (i.job.others || !newer(i)),
-    );
-    this.visibleRaisedItem = up || null;
-    const hand = up ? { topic: up.topic || '' } : null;
-    if (JSON.stringify(hand) !== JSON.stringify(this.handShown ?? null)) {
-      this.handShown = hand;
-      this.onBoard({ hand });
-    }
-  }
   // Nexus is leaving: what it never got to say goes to the chat now (one message each).
   flushUnspoken(reason) {
-    for (const item of [...this.slowQueue, ...this.backlog]) {
-      this.dropItem(item);
+    for (const item of this.slowQueue.items()) {
+      this.slowQueue.drop(item);
       this.giveUp(item, reason);
     }
     // A conclusion still waiting for its closing word goes in whole too (replay C35, r53).
@@ -3864,21 +3667,6 @@ export class FastSlowAgent {
       sinceQuestionMs: job.questionEndedAt != null ? this.clock() - job.questionEndedAt : null,
     });
   }
-  raiseHand(item, reason) {
-    if (this.waitForSpeechGap || item.raised) return;
-    item.raised = true;
-    item.raisedAt = this.clock();
-    this.emit('slow.hand_raised', { answerId: item.job.answerId, reason });
-    this.showHand(item);
-  }
-  // Someone calls on Nexus ("Nexus，你说", the name alone, or an empty press of the button) while its hand is
-  // up: it speaks right away.
-  raisedItem() {
-    const candidates = [...this.slowQueue, ...this.backlog].filter(
-      (i) => i.raised && !i.job.cancelled && !i.job.outcomeSent && this.clock() - i.raisedAt <= this.raiseExpireMs,
-    );
-    return candidates.includes(this.visibleRaisedItem) ? this.visibleRaisedItem : candidates[0] || null;
-  }
   calledTurnPending() {
     return this.turn?.kind === 'slow' && this.turn.via === 'called_on' && !this.turn.done;
   }
@@ -3902,27 +3690,6 @@ export class FastSlowAgent {
     this.closeWindow('hand_invitation_repeated');
     if (!turn.firstAudioAt) this.watchFirstAudio(turn);
     hold.resolve();
-  }
-  speakRaised({ invitation = '' } = {}) {
-    const item = this.raisedItem();
-    if (!item || this.speaking) return false;
-    this.emit('slow.hand_called', {
-      answerId: item.job.answerId,
-      invitation: String(invitation).slice(0, 120),
-      topic: item.topic || '',
-    });
-    this.speakQueued(item, { prefix: this.returnPrefix(item), via: 'called_on' });
-    return true;
-  }
-  // "回到刚才「X」，" (X = the slow brain's topic name, never the raw question) only when someone else has spoken since Nexus's answer; straight after its own words it just
-  // goes on (replay: no "我的判断是" either — the slow brain's first sentence is the judgement).
-  othersSpoke(item) {
-    const job = item.job,
-      answeredAt = job.turn.timing?.endedAt ?? job.turn.timing?.interruptedAt ?? job.questionEndedAt;
-    return this.floorTakenAt >= answeredAt;
-  }
-  returnPrefix(item) {
-    return this.othersSpoke(item) && item.topic ? '关于刚才的「' + item.topic + '」，' : '';
   }
   // "等一下，我插一句，这个先不展开": the room asked Nexus to hold its thought on the current question. A raised
   // hand or a waiting supplement is withdrawn, neither said nor posted (doc 10-25); a thought still running too.
@@ -3992,7 +3759,7 @@ export class FastSlowAgent {
   speakQueued(item, { prefix = '', filler = false, queued = true, via = 'after_answer' } = {}) {
     const job = item.job,
       now = this.clock();
-    if (queued) this.dropItem(item);
+    if (queued) this.slowQueue.drop(item);
     this.closeWindow('slow_supplement');
     // Spoken words at most speechMaxChars, the prefix included (user's choice 2026-10-22: 150). Cut at a sentence end;
     // what did not fit leads the detail in the chat.
@@ -4140,9 +3907,9 @@ export class FastSlowAgent {
               if (!started && turn.via === 'quiet_gap' && this.clock() - this.lastVoiceAt < this.slowQuietMs) {
                 turn.done = true;
                 this.timers.clearTimeout(this.firstAudioTimer);
-                this.slowQueue.unshift(turn.item);
+                this.slowQueue.putFirst(turn.item);
                 controller.abort();
-                this.trySlow();
+                this.slowQueue.trySpeak();
                 return;
               }
               if (!started) {
@@ -4174,7 +3941,7 @@ export class FastSlowAgent {
       });
       if (turn.preparedValid()) this.preparedToChat(turn, 'literal_tts_failed');
       else this.cancelPrepared(turn, 'source_context_changed');
-      this.trySlow();
+      this.slowQueue.trySpeak();
     }
   }
 
@@ -4220,7 +3987,7 @@ export class FastSlowAgent {
       this.timers.clearTimeout(this.firstAudioTimer);
       await this.player.abort().catch(() => {});
       this.emit('notice.outcome', { reason: turn.item.notice.reason, outcome: 'failed' });
-      this.trySlow();
+      this.slowQueue.trySpeak();
     }
   }
 
@@ -4247,7 +4014,7 @@ export class FastSlowAgent {
       turn: this.turn
         ? { id: this.turn.id, kind: this.turn.kind, done: this.turn.done, timing: this.turn.timing }
         : null,
-      slowQueue: this.slowQueue.length,
+      slowQueue: this.slowQueue.readyCount(),
       slowThinking: this.slowJobs.size,
       briefingChars: this.briefing.length,
       anticipated: this.anticipated.length,

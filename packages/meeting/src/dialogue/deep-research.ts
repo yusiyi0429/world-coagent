@@ -71,6 +71,12 @@ export type DeepThinker = {
   reset(): void;
 };
 
+type SpeechQueue = {
+  putLatestOrBacklog: (speech: DeepSpeech) => void;
+  raiseHand: (speech: DeepSpeech, reason: string) => void;
+  trySpeak: () => void;
+};
+
 export type DeepResearchHost = {
   clock: () => number;
   emit: (type: string, payload: Record<string, unknown>) => void;
@@ -83,7 +89,7 @@ export type DeepResearchHost = {
   earlierFor: (entries: TranscriptEntry[]) => string;
   isRunning: () => boolean;
   isPlaying: (turn: DeepTurn) => boolean;
-  queueSpeech: (speech: DeepSpeech) => void;
+  queue: SpeechQueue;
   toChat: (job: DeepChatJob, text: string, reason: string) => void;
 };
 
@@ -229,7 +235,7 @@ export class DeepResearch {
       if (result.chat) host.toChat(job, result.chat, 'deep_written');
       return;
     }
-    host.queueSpeech({
+    const speech: DeepSpeech = {
       job,
       speech: result.speech,
       chat: result.chat || '',
@@ -238,7 +244,10 @@ export class DeepResearch {
       maxChars: deepSpeechMaxChars,
       deep: entry,
       readyAt: host.clock(),
-    });
+    };
+    host.queue.putLatestOrBacklog(speech);
+    host.queue.raiseHand(speech, 'deep_ready');
+    host.queue.trySpeak();
   }
 
   #failed(turn: DeepTurn, entry: DeepEntry, error: DeepError): void {

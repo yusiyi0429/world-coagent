@@ -68,6 +68,15 @@ type QueuedItem = {
   fix?: boolean;
 };
 
+type CorrectionQueue = {
+  putFirst: (item: CorrectionItem) => void;
+  putLast: (item: CorrectionItem) => void;
+  raiseHand: (item: CorrectionItem, reason: string) => void;
+  trySpeak: () => void;
+  items: () => QueuedItem[];
+  drop: (item: QueuedItem) => void;
+};
+
 export type FactCorrectionHost = {
   clock: () => number;
   emit: (type: string, payload: Record<string, unknown>) => void;
@@ -79,12 +88,7 @@ export type FactCorrectionHost = {
   latestAnswerId: () => string | null;
   closerOwns: (turn: CheckedTurn) => boolean;
   isSlowRunning: (answerId: string) => boolean;
-  putFirst: (item: CorrectionItem) => void;
-  putLast: (item: CorrectionItem) => void;
-  raiseHand: (item: CorrectionItem, reason: string) => void;
-  trySlow: () => void;
-  queuedItems: () => QueuedItem[];
-  dropItem: (item: QueuedItem) => void;
+  queue: CorrectionQueue;
 };
 
 const transcriptChars = 4000;
@@ -190,9 +194,9 @@ export class FactCorrection {
       correction: true,
       topic,
     };
-    host.putLast(item);
-    host.raiseHand(item, 'participant_fact');
-    host.trySlow();
+    host.queue.putLast(item);
+    host.queue.raiseHand(item, 'participant_fact');
+    host.queue.trySpeak();
     return true;
   }
 
@@ -205,9 +209,9 @@ export class FactCorrection {
 
   retireStale(): void {
     const host = this.#host;
-    for (const item of host.queuedItems()) {
+    for (const item of host.queue.items()) {
       if (item.job.answerId === host.latestAnswerId() || !item.job.turn || !(item.correction || item.fix)) continue;
-      host.dropItem(item);
+      host.queue.drop(item);
       this.retire(item.job.turn, correctionVersion(item.speech, item.chat));
     }
   }
@@ -226,13 +230,13 @@ export class FactCorrection {
     if (turn.correctionQueued) return;
     turn.correctionQueued = true;
     const speech = spokenCorrection(text);
-    host.putFirst({
+    host.queue.putFirst({
       job: { answerId: turn.id, question: turn.body, turn, correction: true, questionEndedAt: turn.startedAt },
       speech,
       readyAt: host.clock(),
       correction: true,
     });
     host.emit('answer.correction_ready', { answerId: turn.id, speech, from });
-    host.trySlow();
+    host.queue.trySpeak();
   }
 }
