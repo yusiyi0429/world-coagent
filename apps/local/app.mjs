@@ -3,30 +3,15 @@ import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
 import { MeetingStore } from '@nexus/session/store.mjs';
 import { MeetingSession } from '@nexus/session/session.mjs';
-import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
 import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
-import { FastSlowAgent, sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
+import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/meeting/fast-slow.mjs';
 import { RealtimeDialog } from '@nexus/meeting/realtime-dialog.mjs';
 import { FastWake } from '@nexus/meeting/fast-wake.mjs';
-import { MeetingBoard } from '@nexus/meeting/board.mjs';
-import { AnswerEvidenceRegion } from '@nexus/meeting/answer-evidence.mjs';
-import {
-  createSlowBrain,
-  createVisualGen,
-  createEarlierSummarizer,
-  parseDeepWriter,
-} from '@nexus/meeting/slow-brain.mjs';
-import { createFastReadiness } from '@nexus/meeting/fast-readiness.mjs';
-import { createManagedPrompts } from '@nexus/meeting/managed-prompts.mjs';
-import { createInputControls } from '@nexus/meeting/input-controls.mjs';
-import { createAnswerCheck, createFactChecker, createCloser, createSelfCheck } from '@nexus/meeting/correction.mjs';
+import { slowModelDefault } from '@nexus/meeting/slow-brain.mjs';
 import { ModelGuard, loadSensitiveRules } from '@nexus/meeting/redaction.mjs';
-import { createTracer } from '@nexus/meeting/langsmith-trace.mjs';
-import { createTracer as createLangfuseTracer } from '@nexus/meeting/langfuse-trace.mjs';
-import { chatConfig, createChatClient, createDeepThinker } from '@nexus/meeting/deep-think.mjs';
-import { AuricleVad } from '@nexus/meeting/auricle-vad.mjs';
+import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { validateLiveConfig, worldOrigin } from '@nexus/config/env.mjs';
 import { fastslowRecordedEventTypes } from '@nexus/meeting/fastslow-event-policy.mjs';
 import { sourceReferences } from '@nexus/meeting/model-dialogue.mjs';
@@ -58,8 +43,6 @@ export function createLocalApp({
   const store = new MeetingStore(':memory:', persistence ? { persistence } : {});
   const meeting = store.create({ title: 'Nexus 本地会中测试' });
   const session = new MeetingSession(store, meeting.id, { projectMessages: true });
-  const board = new MeetingBoard();
-  const evidence = new AnswerEvidenceRegion({ update: (patch) => board.set(patch) });
   const clients = new Set();
   const events = [];
   const broadcast = (data) => {
@@ -68,17 +51,6 @@ export function createLocalApp({
   };
   const player = new BrowserPlayer({ broadcast, mode });
   const guard = new ModelGuard(loadSensitiveRules(config.NEXUS_SENSITIVE_RULES ? [config.NEXUS_SENSITIVE_RULES] : []));
-  const managedPrompts = createManagedPrompts({
-    config,
-    getScope: () => ({ meetingId: meeting.id, contextId: session.context.id }),
-    redact: guard.redactor('managed_prompt'),
-  });
-  const resolvePrompt = (args) => managedPrompts.resolve(args);
-  const inputControls = createInputControls({
-    getScope: () => ({ meetingId: meeting.id, contextId: session.context.id }),
-    redact: guard.redactor('input_override'),
-  });
-  const resolveInput = () => inputControls.state();
   const speech = new SpeechClient({
     key: config.VOLC_SPEECH_API_KEY,
     asrResource: config.VOLC_ASR_RESOURCE_ID,
@@ -86,39 +58,18 @@ export function createLocalApp({
     speaker: config.VOLC_REALTIME_SPEAKER || 'zh_male_yuanboxiaoshu_uranus_bigtts',
     sampleRate: 24000,
   });
-  const model = {
-    key: config.MEETING_MODEL_API_KEY,
-    base: config.MEETING_MODEL_BASE_URL,
-    model: config.NEXUS_SLOW_MODEL || 'wangsu/claude-sonnet-5-5',
-    effort: 'medium',
-  };
   const world = new WorldReader({
     client: createWorldClient({ origin: worldOrigin(config), token: config.MEETING_WORLD_READ_TOKEN }),
     includeContext: true,
   });
   const companyAvailable = () =>
     services?.companyAvailable?.() ?? (mode === 'mock' || (config.NEXUS_LOCAL_WORLD === '1' && world.ready));
-  const mock = mode === 'mock' ? createMockServices() : null;
-  const runtime = services ||
-    mock || {
-      retrieve: async (question, options) => (companyAvailable() ? world.search(question, options) : []),
-      fastReadiness: createFastReadiness({
-        ...model,
-        redact: guard.redactor('rag'),
-        threshold: Number(config.NEXUS_FAST_CONFIDENCE) || 0.8,
-        timeoutMs: Number(config.NEXUS_FAST_CHECK_MS) || 2500,
-      }),
-      slowBrain: createSlowBrain({
-        ...model,
-        resolvePrompt,
-        resolveInput,
-        redact: guard.redactor('slow_brain'),
-        webSearch: config.BOCHA_API_KEY ? { apiKey: config.BOCHA_API_KEY } : null,
-        fallbackModel: config.NEXUS_SLOW_FALLBACK_MODEL ?? 'wangsu/gpt-6.1-sol',
-        hedgeMs: Number(config.NEXUS_SLOW_HEDGE_MS ?? 15000),
-      }),
-      synthesize: (text, options) => speech.synthesize(text, options),
-    };
+  const live = mode === 'live' && !services;
+  const fixture = services || (mode === 'mock' ? createMockServices() : null);
+  const synthesize = fixture ? fixture.synthesize : (text, options) => speech.synthesize(text, options);
+  const lookup = fixture
+    ? fixture.retrieve
+    : async (question, options) => (companyAvailable() ? world.search(question, options) : []);
   const sourceVersions = new Map();
   const sourceHashes = new Map();
   let sourceRead = 0;
@@ -144,7 +95,7 @@ export function createLocalApp({
     const contextId = session.context.id;
     const read = ++sourceRead;
     try {
-      const sources = await runtime.retrieve(...args);
+      const sources = await lookup(...args);
       if (contextId === session.context.id && read === sourceRead) rememberSources(sources);
       return sources;
     } catch (error) {
@@ -166,8 +117,7 @@ export function createLocalApp({
   // 绑定世代：保存型命令可携带 bindingGeneration，旧世代命令一律 409 STALE_BINDING。
   // 本地应用不切会，世代在 reset/stop 的短转换临界区递增。
   let requestGeneration = 0;
-  let tracer = null;
-  let langfuseTracer = null;
+  const tracer = createTraceBridge();
   let closing = false;
   let submitting = false;
   let interaction = 0;
@@ -239,134 +189,80 @@ export function createLocalApp({
       const timer = setTimeout(() => resolve(null), timeoutMs);
       timer.unref?.();
     });
-  const onEvent = (type, payload) => {
-    if (type === 'model.execution') {
-      try {
-        saveExecution(session, payload.record);
-      } catch (error) {
-        console.error(
-          JSON.stringify({ type: 'execution.archive_failed', code: error.code || 'EXECUTION_ARCHIVE_FAILED' }),
-        );
-      }
-      if (agent.canUseAnswer({ preparedContext: payload.record.context }, payload.record.sources)) {
-        tracer?.onEvent(type, payload);
-        langfuseTracer?.onEvent(type, payload);
-      }
-      return;
-    }
-    tracer?.onEvent(type, payload);
-    langfuseTracer?.onEvent(type, payload);
-    if (type === 'question.accepted') evidence.begin(payload.answerId);
-    if (type === 'answer.evidence') evidence.add(payload);
-    // live 模式事件策略与飞书统一：同一份生命周期清单落入 session（含持久化投影），
-    // trace/record 等诊断字段不进入；mock 模式维持仅 UI 广播的现状。
-    if (type.startsWith('slow.')) session.recordReasoningTool(type, payload);
-    if (fastslowRecordedEventTypes.includes(type)) {
-      const { trace, record, ...safe } = payload || {};
-      // 记录失败必须可见：投影拒绝（满队列/已关闭）时留结构化日志，不静默吞掉；
-      // 同时把拒绝传给正在等待该接纳的 HTTP 命令，不再声称 202 已持久接纳。
-      try {
-        resolvePendingCommand(type, session.append('fastslow.' + type, safe));
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            type: 'fastslow.session_append_failed',
-            eventType: type,
-            code: error?.code || 'APPEND_REJECTED',
-          }),
-        );
-        rejectPendingCommand(type, error);
-      }
-    }
-    if (type.endsWith('.trace') || type === 'answer.context') return;
-    const { trace, record, ...safePayload } = payload || {};
-    const event = { at: Date.now(), type, payload: safePayload };
-    events.push(event);
-    if (events.length > 200) events.shift();
-    broadcast({ type: 'event', event });
-  };
-  const chat = mode === 'live' && !services ? chatConfig(config) : null;
-  const deepThink = chat
-    ? createDeepThinker({
-        chat: createChatClient(chat),
-        redact: guard.redactor('deep_chat'),
-        limitMs: chat.limitMs,
-        rewrite: createSlowBrain({
-          ...model,
-          resolvePrompt,
-          resolveInput,
-          mode: 'slow-deep',
-          parse: parseDeepWriter,
-          redact: guard.redactor('slow_brain'),
-        }),
-      })
-    : null;
-  const check = mode === 'live' && config.NEXUS_CORRECTION !== '0' ? createFactChecker(model) : null;
-  const agent = new FastSlowAgent({
+  const assembled = assembleMeeting({
+    config,
+    session: () => session,
+    guard,
+    tracer,
+    models: (shared) =>
+      live
+        ? createMeetingModels(config, { ...shared, guard, tracer, session: () => session, allowed: companyAvailable })
+        : { agent: { slowBrain: fixture.slowBrain, fastReadiness: fixture.fastReadiness } },
     // TextDialog 不使用实时模型 system，不把离线或文字夹具标成快口实验已生效。
-    prepareRealtime: async ({ signal }) => {
-      if (mode !== 'live' || services || inputMode !== 'voice') return {};
-      const resolved = await managedPrompts.resolve({
-        role: 'fast',
-        baseSystem: fastSystemRole(),
-        signal,
-        maxChars: 3600,
-      });
-      return { systemRole: resolved.instructions, prompt: resolved.prompt };
+    fastPrompt: { system: fastSystemRole, enabled: () => live && inputMode === 'voice' },
+    agent: {
+      ...(live ? { vad: loadVad(config).vad } : {}),
+      slowQuietMs: mode === 'mock' ? 0 : 2000,
+      followUpMs: mode === 'mock' ? 100 : 7000,
     },
-    createRealtime: ({ systemRole = fastSystemRole() } = {}) =>
-      services?.createRealtime
-        ? services.createRealtime()
-        : inputMode === 'voice'
-          ? new RealtimeDialog({
-              apiKey: config.VOLC_REALTIME_API_KEY || config.VOLC_SPEECH_API_KEY,
-              appId: config.VOLC_REALTIME_APP_ID,
-              accessKey: config.VOLC_REALTIME_ACCESS_KEY,
-              session: sessionConfig({
-                systemRole,
-                speakingStyle: baseSpeakingStyle,
-                speaker: config.VOLC_REALTIME_SPEAKER || 'zh_male_yuanboxiaoshu_uranus_bigtts',
-                model: config.VOLC_REALTIME_MODEL || '1.2.1.1',
-              }),
-            })
-          : new TextDialog({ synthesize: runtime.synthesize }),
-    player,
-    retrieve,
-    slowBrain: runtime.slowBrain,
-    fastReadiness: runtime.fastReadiness,
-    transcript: () => session.latestTranscript(),
-    companyAvailable,
-    messageWindow: () => session.messageWindow(),
-    revalidateSources: revalidateEvidence,
-    renderReceipt: runtime.synthesize,
-    renderPreparedSpeech: runtime.synthesize,
-    deepThink,
-    redact: guard.redactor('rag'),
-    ...(mode === 'live' && !services
-      ? {
-          visualGen: createVisualGen({ ...model, model: 'aliyun/qwen3.8-flash', redact: guard.redactor('visual') }),
-          summarizeEarlier: createEarlierSummarizer({ ...model, redact: guard.redactor('summary') }),
-          checkAnswer:
-            check && config.NEXUS_ANSWER_CORRECTION !== '0'
-              ? createAnswerCheck({ check, allowed: companyAvailable })
-              : null,
-          selfCheck: config.NEXUS_SELF_CHECK === '0' ? null : createSelfCheck(model),
-          closer: config.NEXUS_CLOSER === '0' ? null : createCloser(model),
-          vad: config.NEXUS_BARGE_IN === '0' ? null : new AuricleVad(),
+    adapters: {
+      player,
+      synthesize,
+      createRealtime: ({ systemRole = fastSystemRole() } = {}) =>
+        services?.createRealtime
+          ? services.createRealtime()
+          : inputMode === 'voice'
+            ? new RealtimeDialog({
+                apiKey: config.VOLC_REALTIME_API_KEY || config.VOLC_SPEECH_API_KEY,
+                appId: config.VOLC_REALTIME_APP_ID,
+                accessKey: config.VOLC_REALTIME_ACCESS_KEY,
+                session: sessionConfig({
+                  systemRole,
+                  speakingStyle: baseSpeakingStyle,
+                  speaker: config.VOLC_REALTIME_SPEAKER || 'zh_male_yuanboxiaoshu_uranus_bigtts',
+                  model: config.VOLC_REALTIME_MODEL || '1.2.1.1',
+                }),
+              })
+            : new TextDialog({ synthesize }),
+      retrieve,
+      companyAvailable,
+      revalidateSources: revalidateEvidence,
+      capturePreparedContext: () => ({ meetingId: meeting.id, contextId: session.context.id }),
+      validatePreparedContext: (lease, sources = []) =>
+        lease?.meetingId === meeting.id &&
+        lease.contextId === session.context.id &&
+        (!sources.length || companyAvailable()) &&
+        currentSources(sources),
+    },
+    onEvent: (type, payload) => {
+      // live 模式事件策略与飞书统一：同一份生命周期清单落入 session（含持久化投影），
+      // trace/record 等诊断字段不进入；mock 模式维持仅 UI 广播的现状。
+      if (fastslowRecordedEventTypes.includes(type)) {
+        const { trace, record, ...safe } = payload || {};
+        // 记录失败必须可见：投影拒绝（满队列/已关闭）时留结构化日志，不静默吞掉；
+        // 同时把拒绝传给正在等待该接纳的 HTTP 命令，不再声称 202 已持久接纳。
+        try {
+          resolvePendingCommand(type, session.append('fastslow.' + type, safe));
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              type: 'fastslow.session_append_failed',
+              eventType: type,
+              code: error?.code || 'APPEND_REJECTED',
+            }),
+          );
+          rejectPendingCommand(type, error);
         }
-      : {}),
-    capturePreparedContext: () => ({ meetingId: meeting.id, contextId: session.context.id }),
-    validatePreparedContext: (lease, sources = []) =>
-      lease?.meetingId === meeting.id &&
-      lease.contextId === session.context.id &&
-      (!sources.length || companyAvailable()) &&
-      currentSources(sources),
-    onBoard: (patch) => board.set(patch),
-    onChat: ({ text, question }) => board.postChat(text, question),
-    onEvent,
-    slowQuietMs: mode === 'mock' ? 0 : 2000,
-    followUpMs: mode === 'mock' ? 100 : 7000,
+      }
+      if (type.endsWith('.trace') || type === 'answer.context') return;
+      const { trace, record, ...safePayload } = payload || {};
+      const event = { at: Date.now(), type, payload: safePayload };
+      events.push(event);
+      if (events.length > 200) events.shift();
+      broadcast({ type: 'event', event });
+    },
   });
+  const { agent, board, managedPrompts, inputControls, models } = assembled;
   // 注入引擎时启动先 await loadMeeting hydration，并写入 storage.hydrated 恢复标记（7.3）；
   // 失败按 fail-closed 拒绝开启持久模式（ready 拒绝，调用方不得继续使用），原因以脱敏 code 记录。
   // tracer 失败维持原语义（记录事件不阻断）；hydration 失败不得被吞掉。
@@ -376,23 +272,15 @@ export function createLocalApp({
         throw error;
       })
     : Promise.resolve(null);
-  const ready =
-    mode === 'live' && !services
-      ? hydrate.then(() =>
-          Promise.all([
-            createTracer(config, { redact: guard.redactor('trace') }).then((value) => {
-              if (closing) return value?.close();
-              tracer = value;
-              tracer?.newThread(session.context.id || meeting.id);
-            }),
-            createLangfuseTracer(config, { redact: guard.redactor('trace') }).then((value) => {
-              if (closing) return value?.close();
-              langfuseTracer = value;
-              langfuseTracer?.newThread(session.context.id || meeting.id);
-            }),
-          ]).catch(() => onEvent('tracing.unavailable', {})),
-        )
-      : hydrate.then(() => {});
+  const ready = live
+    ? hydrate.then(() =>
+        tracer.start(config, { redact: guard.redactor('trace') }).then(() => {
+          if (closing) return tracer.close();
+          tracer.newThread(session.context.id || meeting.id);
+          if (tracer.failed) agent.emit('tracing.unavailable', {});
+        }),
+      )
+    : hydrate.then(() => {});
   const state = () => ({
     mode,
     inputMode,
@@ -407,10 +295,10 @@ export function createLocalApp({
       executionMode: mode === 'mock' ? 'fixture' : services ? 'injected' : inputMode === 'voice' ? 'voice' : 'text',
     },
     configuration: {
-      model: mode === 'live' ? model.model : 'offline-fixture',
+      model: mode === 'live' ? config.NEXUS_SLOW_MODEL || slowModelDefault : 'offline-fixture',
       world: config.NEXUS_LOCAL_WORLD === '1' && world.ready && !services && mode === 'live',
-      tracing: Boolean(tracer || langfuseTracer),
-      deepThink: Boolean(deepThink),
+      tracing: tracer.enabled,
+      deepThink: Boolean(models.agent.deepThink),
       redactionRules: guard.rules.length,
     },
   });
@@ -425,12 +313,8 @@ export function createLocalApp({
       if (request.headers.origin && request.headers.origin !== 'http://' + host)
         return json(403, { code: 'ORIGIN_REJECTED' });
       if (request.method === 'GET' && /^\/api\/executions\/[0-9a-f-]{36}$/.test(request.url)) {
-        if (request.headers.origin && request.headers.origin !== 'http://' + host)
-          return json(403, { code: 'ORIGIN_REJECTED' });
         try {
-          const evidence = await readExecutionFromStore(session, request.url.split('/').at(-1), {
-            authorize: (scope, sources) => agent.canUseAnswer({ preparedContext: scope }, sources),
-          });
+          const evidence = await assembled.readExecution(request.url.split('/').at(-1));
           if (
             !(await revalidateEvidence(evidence.record.sources)) ||
             !agent.canUseAnswer({ preparedContext: evidence.record.context }, evidence.record.sources)
@@ -445,17 +329,7 @@ export function createLocalApp({
       }
       if (request.method === 'GET' && request.url === '/api/inputs') return json(200, inputControls.state());
       if (request.method === 'GET' && request.url === '/api/executions')
-        return json(200, {
-          executions: session
-            .contextEvents()
-            .filter(
-              (event) =>
-                event.type === 'model.execution.manifest' &&
-                agent.canUseAnswer({ preparedContext: event.payload.context }, event.payload.sources),
-            )
-            .slice(-16)
-            .map((event) => ({ callId: event.payload.callId, turnId: event.payload.context.turnId, seq: event.seq })),
-        });
+        return json(200, { executions: assembled.listExecutions() });
       if (request.method === 'GET' && request.url === '/api/prompts') return json(200, managedPrompts.state());
       if (request.method === 'GET' && request.url === '/api/state') return json(200, state());
       if (request.method === 'GET' && request.url === '/health') return json(200, { ok: true, mode });
@@ -490,22 +364,12 @@ export function createLocalApp({
       }
       const body = JSON.parse(raw || '{}');
       if (request.url === '/api/inputs') {
-        try {
-          return json(200, inputControls.command(body));
-        } catch (error) {
-          return json(error.code === 'INPUT_SCOPE_CHANGED' ? 409 : 400, {
-            code: error.code || 'INPUT_COMMAND_INVALID',
-          });
-        }
+        const result = assembled.commandInputs(body);
+        return json(result.status, result.payload);
       }
       if (request.url === '/api/prompts') {
-        try {
-          return json(200, managedPrompts.command(body));
-        } catch (error) {
-          return json(error.code === 'PROMPT_SCOPE_CHANGED' ? 409 : 400, {
-            code: error.code || 'PROMPT_COMMAND_INVALID',
-          });
-        }
+        const result = assembled.commandPrompts(body);
+        return json(result.status, result.payload);
       }
       if (['/api/question', '/api/context'].includes(request.url)) {
         if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 6000)
@@ -602,7 +466,7 @@ export function createLocalApp({
         const staleRt = beginTransition();
         fastWake?.stopStream();
         agent.resetConversation();
-        deepThink?.reset();
+        models.agent.deepThink?.reset();
         // 6.1 保存型操作：200 等待对应 receipt（旧资源关闭仍在同步临界区之后执行）。
         const ack = await handleDurableCommand({
           engine: persistence,
@@ -673,7 +537,7 @@ export function createLocalApp({
           agent.pushAudio(data, at);
           agent.pushVoice(data);
         } catch {
-          onEvent('audio.input_failed', {});
+          agent.emit('audio.input_failed', {});
         }
         return;
       }
@@ -710,14 +574,16 @@ export function createLocalApp({
       if (persistence) {
         const drained = await persistence.close({ drainTimeoutMs });
         if (!drained.drained)
-          onEvent('persistence.drain_incomplete', { pending: drained.pending.length, unknown: drained.unknown.length });
+          agent.emit('persistence.drain_incomplete', {
+            pending: drained.pending.length,
+            unknown: drained.unknown.length,
+          });
       }
       for (const client of clients) client.terminate();
       sockets.close();
       // ready 的失败（hydration fail-closed）已由 ready 本身暴露给调用方，close 不再重复抛出
       await ready.catch(() => {});
-      await tracer?.close();
-      await langfuseTracer?.close();
+      await tracer.close();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       store.close();
