@@ -272,7 +272,8 @@ export class VoiceLoop {
   afterTranscript(entry: AsrEntry, event: AcceptedEvent, { contextOnly = false } = {}) {
     if (
       entry.participantId === this.turns.pending?.speaker &&
-      (!Number.isFinite(this.turns.pending?.sealedEndMs) || entry.startMs <= this.turns.pending.sealedEndMs + 1000)
+      (!(typeof this.turns.pending?.sealedEndMs === 'number' && Number.isFinite(this.turns.pending?.sealedEndMs)) ||
+        entry.startMs <= this.turns.pending.sealedEndMs + 1000)
     ) {
       this.endDecision?.abort();
       this.endVerdict = null;
@@ -318,8 +319,8 @@ export class VoiceLoop {
       const p = this.turns.pending;
       if (
         !this.turns.canRearm() ||
-        !Number.isFinite(anchor?.startMs) ||
-        !Number.isFinite(anchor?.endMs) ||
+        !(typeof anchor?.startMs === 'number' && Number.isFinite(anchor?.startMs)) ||
+        !(typeof anchor?.endMs === 'number' && Number.isFinite(anchor?.endMs)) ||
         anchor.endMs < anchor.startMs ||
         anchor.startMs <= Math.max(p.anchor?.endMs ?? -Infinity, p.lastSpeechEndMs ?? -Infinity) + 2000
       )
@@ -441,7 +442,7 @@ export class VoiceLoop {
             // A complete auxiliary verdict plus three seconds of quiet closes
             // collection when the audible receipt starts. Keep the native text
             // and speaker authoritative; later meeting speech stays context.
-            if (origin === 'auxiliary_semantic' && Number.isFinite(audioEndMs)) {
+            if (origin === 'auxiliary_semantic' && typeof audioEndMs === 'number' && Number.isFinite(audioEndMs)) {
               feedback.capture.sealedEndMs = audioEndMs;
               feedback.capture.lastAudioEndMs = audioEndMs;
             }
@@ -449,7 +450,8 @@ export class VoiceLoop {
           this.session.append('question.receipt_audio_started', {
             origin,
             answerId,
-            questionEndToFeedbackMs: Number.isFinite(audioEndMs) ? this.clock() - audioEndMs : null,
+            questionEndToFeedbackMs:
+              typeof audioEndMs === 'number' && Number.isFinite(audioEndMs) ? this.clock() - audioEndMs : null,
           });
           this.onState({ type: 'question_receipt', origin });
         },
@@ -629,7 +631,7 @@ export class VoiceLoop {
       // A single click/noise frame cannot hold the native-caption watermark
       // forever. Sustained speech still cancels an in-flight end decision.
       if (
-        !Number.isFinite(this.turns.pending?.sealedEndMs) &&
+        !(typeof this.turns.pending?.sealedEndMs === 'number' && Number.isFinite(this.turns.pending?.sealedEndMs)) &&
         (!this.classifyQuestionEnd || this.activityRunMs >= 300)
       ) {
         this.endDecision?.abort();

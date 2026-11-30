@@ -173,7 +173,7 @@ export class AddressedTurns {
   activity(at = this.clock()) {
     if (!this.speakerAware) this.lastVoiceAt = at;
     const p = this.pending;
-    if (Number.isFinite(p?.sealedEndMs)) return;
+    if (typeof p?.sealedEndMs === 'number' && Number.isFinite(p?.sealedEndMs)) return;
     if (this.guardQuestionEnd && p?.phase === 'listening' && at > (p.acknowledgedAt ?? p.startedAt) + 150) {
       p.lastAudioEndMs = at;
       p.audioHeardAt = this.clock();
@@ -201,6 +201,7 @@ export class AddressedTurns {
       now - audioEnd >= waitMs &&
       !(
         this.speakerAware &&
+        typeof p.lastAudioEndMs === 'number' &&
         Number.isFinite(p.lastAudioEndMs) &&
         Number(p.lastSpeechEndMs) < (p.sealedEndMs ?? p.lastAudioEndMs) - 2000
       )
@@ -225,7 +226,13 @@ export class AddressedTurns {
     );
   }
   arm({ startMs, endMs }: Anchor) {
-    if (!this.twoStage || this.pending || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs)
+    if (
+      !this.twoStage ||
+      this.pending ||
+      !(typeof startMs === 'number' && Number.isFinite(startMs)) ||
+      !(typeof endMs === 'number' && Number.isFinite(endMs)) ||
+      endMs < startMs
+    )
       return false;
     const now = this.clock();
     this.pending = {
@@ -334,7 +341,11 @@ export class AddressedTurns {
       this.handled.add(root);
       return { kind: 'context' };
     }
-    if (Number.isFinite(this.pending?.sealedEndMs) && p.startMs > this.pending.sealedEndMs + 1000) {
+    if (
+      typeof this.pending?.sealedEndMs === 'number' &&
+      Number.isFinite(this.pending?.sealedEndMs) &&
+      p.startMs > this.pending.sealedEndMs + 1000
+    ) {
       this.handled.add(root);
       return { kind: 'later_context' };
     }
@@ -348,7 +359,9 @@ export class AddressedTurns {
       const anchoredAlias = /^next\s+is[\p{P}\s]*$/iu.test(source);
       const shortName = isBareWake(source, this.names) || /^access[\p{P}\s]*$/iu.test(source) || anchoredAlias;
       const sameUtterance =
+        typeof p.startMs === 'number' &&
         Number.isFinite(p.startMs) &&
+        typeof p.endMs === 'number' &&
         Number.isFinite(p.endMs) &&
         Math.abs(p.startMs - anchor.startMs) <= 2000 &&
         p.endMs >= anchor.startMs - 500 &&
@@ -387,6 +400,7 @@ export class AddressedTurns {
       this.speakerAware &&
       !this.pending.parts.has(root) &&
       asking.test(existing) &&
+      typeof this.pending.lastSpeechEndMs === 'number' &&
       Number.isFinite(this.pending.lastSpeechEndMs) &&
       p.startMs - this.pending.lastSpeechEndMs > 2000
     ) {
@@ -395,7 +409,7 @@ export class AddressedTurns {
     }
     this.pending.parts.set(root, { id: event.id, text: body ?? source, startMs: p.startMs });
     this.pending.changedAt = now;
-    if (Number.isFinite(p.endMs))
+    if (typeof p.endMs === 'number' && Number.isFinite(p.endMs))
       this.pending.lastSpeechEndMs = Math.max(this.pending.lastSpeechEndMs ?? -Infinity, p.endMs);
     return {
       kind: newlyWoken ? 'wake' : 'listening',
@@ -414,7 +428,7 @@ export class AddressedTurns {
     if (p.phase === 'acknowledging') return null;
     // A receipt is a promise of progress. Mixed audio must not extend this
     // deadline indefinitely; fail explicitly rather than answer a fragment.
-    if (Number.isFinite(p.receiptAt) && now - p.receiptAt >= 45000) {
+    if (typeof p.receiptAt === 'number' && Number.isFinite(p.receiptAt) && now - p.receiptAt >= 45000) {
       this.cancelPending();
       return { kind: 'capture_failed', reason: 'receipt_acceptance_timeout' };
     }
@@ -432,6 +446,7 @@ export class AddressedTurns {
       if (
         this.speakerAware &&
         question &&
+        typeof p.lastAudioEndMs === 'number' &&
         Number.isFinite(p.lastAudioEndMs) &&
         Number(p.lastSpeechEndMs) < p.lastAudioEndMs - 2000 &&
         now - Math.max(p.lastAudioEndMs, p.changedAt) > 25000
