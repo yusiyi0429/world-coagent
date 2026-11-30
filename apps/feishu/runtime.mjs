@@ -84,7 +84,6 @@ import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-
 const directory = process.env.NEXUS_DATA_DIR || '/data';
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const env = readConfig();
-const companyProgress = readCompanyProgress();
 const controlToken = env.NEXUS_CONTROL_TOKEN;
 if (!/^[a-f0-9]{64}$/.test(controlToken || '')) throw Error('Invalid control credential');
 const cameraToken = env.NEXUS_CAMERA_TOKEN;
@@ -299,6 +298,8 @@ const world = new WorldReader({
   client: createWorldClient({ origin: worldOrigin(env), token: env.MEETING_WORLD_READ_TOKEN }),
   includeContext: true,
 });
+const companyProgress = world.ready ? null : readCompanyProgress();
+const companyBackground = () => (companyProgress ? [companyProgress] : [...(standing?.companyContext ?? [])]);
 const microphone = new PulseMicrophone({ speech });
 await microphone.mute();
 const player = new StreamPlayer({ rate: 24000 });
@@ -619,7 +620,7 @@ const retrieve = async (asked, { signal, onWorldLookup } = {}) => {
   // Never the same text twice in one pack (10-26: every source appeared twice).
   const seen = new Set();
   return [
-    ...(historicalPeriod ? [] : [companyProgress]),
+    ...(historicalPeriod ? [] : companyBackground()),
     ...(digest ? [digest] : []),
     ...meetingSources,
     ...capSameTitle(ontology),
@@ -780,7 +781,7 @@ const knownNames = () => [
 const slowSources = (question) => {
   if (!companyAllowed()) return [];
   const historicalPeriod = requestedPeriod(question) !== beijingPeriod(Date.now());
-  const sources = historicalPeriod ? [] : [companyProgress];
+  const sources = historicalPeriod ? [] : companyBackground();
   if (standing) {
     if (!historicalPeriod) sources.push(timelineSource(standing));
     if (discussionState?.items?.length)

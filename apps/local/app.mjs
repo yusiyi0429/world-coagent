@@ -1,4 +1,3 @@
-import { readCompanyProgress } from '@nexus/config/company-progress.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -102,8 +101,7 @@ export function createLocalApp({
   const mock = mode === 'mock' ? createMockServices() : null;
   const runtime = services ||
     mock || {
-      retrieve: async (question, options) =>
-        companyAvailable() ? [...(await world.search(question, options)), readCompanyProgress()] : [],
+      retrieve: async (question, options) => (companyAvailable() ? world.search(question, options) : []),
       fastReadiness: createFastReadiness({
         ...model,
         redact: guard.redactor('rag'),
@@ -162,10 +160,7 @@ export function createLocalApp({
     if (services?.validateSources) return services.validateSources(sources, options);
     if (mode === 'mock' || services) return currentSources(sources);
     const worldSources = sources.filter(fromWorld);
-    if (worldSources.length && !(await world.revalidate(worldSources, options))) return false;
-    return sources
-      .filter((source) => source.origin === 'curated_company_progress')
-      .every((source) => source.hash === sourceReferences([readCompanyProgress()])[0]?.hash);
+    return !worldSources.length || world.revalidate(worldSources, options);
   };
   let inputMode = 'text';
   // 绑定世代：保存型命令可携带 bindingGeneration，旧世代命令一律 409 STALE_BINDING。

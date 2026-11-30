@@ -376,6 +376,7 @@ export function renderBrief({
   budget = 2000,
   detailed = 4,
   companyProgress = null,
+  companyContext = null,
   focus = '',
 }) {
   const head =
@@ -396,13 +397,16 @@ export function renderBrief({
     ...units.filter((u) => u.unitKind === 'battlefield'),
     ...units.filter((u) => u.unitKind !== 'battlefield'),
   ];
-  const progressLines = companyProgress
-    ? [
-        '人工提供公司进展（截至 ' + companyProgress.asOf + '；供背景参考，当前状态以更新资料核对）：',
-        ...selectSnippets([companyProgress], focus, { budget: 600, perSource: 600 }).map((s) => s.content),
-      ]
-    : [];
+  const company = companyContext ? companyContextLines(companyContext, { budget: 600 }) : { lines: [], sources: [] };
+  const progressLines =
+    !companyContext && companyProgress
+      ? [
+          '人工提供公司进展（截至 ' + companyProgress.asOf + '；供背景参考，当前状态以更新资料核对）：',
+          ...selectSnippets([companyProgress], focus, { budget: 600, perSource: 600 }).map((s) => s.content),
+        ]
+      : [];
   const top = [
+    ...company.lines,
     ...progressLines,
     ...documentBriefLines(documents),
     head,
@@ -438,7 +442,52 @@ export function renderBrief({
     }
   const omitted = missions.length - included.length;
   if (omitted > 0) lines.push('（Mission 只列了一部分；问到某个单元有哪些 Mission 时，以本体检索结果为准）');
-  return { text: [...top, ...lines].join('\n'), included };
+  return { text: [...top, ...lines].join('\n'), included, companySources: company.sources };
+}
+
+function companyContextLines(sources, { budget }) {
+  const header =
+    '本体公司上下文（world 公司范围；各对象最近一条进展记录，负责人或其 Agent 记的，未确认，引用时叫记录，不叫本体结论）：';
+  const lines = [],
+    included = [];
+  let used = header.length;
+  for (const source of sources) {
+    const record = (JSON.parse(source.text).events || [])
+      .filter(
+        (e) =>
+          e.kind === 'event.recorded' &&
+          (e.readable_text || e.content?.text) &&
+          !(e.withdrawn_by || []).length &&
+          !(e.corrected_by || []).length,
+      )
+      .sort((a, b) => String(b.occurred_at).localeCompare(String(a.occurred_at)))[0];
+    if (!record) continue;
+    const line =
+      '- ' +
+      clip(source.title, 40) +
+      '（' +
+      String(record.occurred_at).slice(5, 10) +
+      '）：' +
+      clip(record.readable_text || record.content.text, 160);
+    if (used + line.length + 1 > budget) continue;
+    lines.push(line);
+    included.push(source);
+    used += line.length + 1;
+  }
+  return lines.length ? { lines: [header, ...lines], sources: included } : { lines: [], sources: [] };
+}
+
+const COMPANY_QUESTION = '公司整体进展';
+const UNSUPPORTED_STATUSES = [404, 405, 501];
+
+async function readCompanyContext(world, question, signal) {
+  if (!world.ready) return null;
+  try {
+    return await world.companySources(question, signal);
+  } catch (error) {
+    if (!UNSUPPORTED_STATUSES.includes(error?.status)) throw error;
+    return [];
+  }
 }
 
 // What this meeting has talked about so far, from the merged transcript (Feishu captions with speaker
@@ -639,7 +688,14 @@ export async function buildStandingBrief({
   signal,
   companyProgress = null,
 } = {}) {
-  const catalog = await world.list(signal);
+  const companyQuestion =
+    String(transcript || topic)
+      .slice(-2000)
+      .trim() || COMPANY_QUESTION;
+  const [catalog, companyContext] = await Promise.all([
+    world.list(signal),
+    readCompanyContext(world, companyQuestion, signal),
+  ]);
   const goalsRaw = catalog.filter((i) => i.object_type === 'PeriodGoal'),
     missionsRaw = catalog.filter((i) => i.object_type === 'Mission').slice(0, 24);
   const unitsRaw = catalog.filter((i) => i.object_type === 'ResponsibilityUnit').slice(0, 20);
@@ -806,7 +862,7 @@ export async function buildStandingBrief({
     questions: meetingQuestions(entries),
     turns,
   });
-  const { text, included } = renderBrief({
+  const { text, included, companySources } = renderBrief({
     units: unitInfo,
     goals,
     missions: ranked,
@@ -815,11 +871,13 @@ export async function buildStandingBrief({
     refreshedAt,
     budget,
     companyProgress,
+    companyContext,
     focus: transcript || topic,
   });
   const { index, timeline } = indexOf(objects);
   return {
-    companyProgress,
+    companyProgress: companyContext ? null : companyProgress,
+    companyContext: companyContext ? companySources : null,
     index,
     timeline,
     text,
