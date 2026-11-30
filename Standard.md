@@ -111,7 +111,7 @@ Python、shell 与 Swift 仅在已有服务或工具的职责内维护，不把�
 
 - 安装与完整 Node 行为测试：`npm ci`、`npm test`。测试直接导入源码，不要求先生成 `dist`。
 - 单项行为测试：`node --test test/<名称>.test.mjs`。使用 `node:test` 和 `node:assert/strict`，沿用已有依赖注入与协议替身。
-- world 契约测试：`npm run test:world`，需设置 `WORLD_CONTRACT_URL`、`WORLD_CONTRACT_READ_TOKEN_FILE` 与 `WORLD_CONTRACT_SOURCE_TOKEN_FILE`（只读身份与已绑定来源的服务身份的令牌文件）；未设置 URL 时跳过。会向该 world 提交并更正一条来源导入，只对本机或验收环境运行。
+- world 契约测试：`npm run test:world`，需设置 `WORLD_CONTRACT_URL`、`WORLD_CONTRACT_READ_TOKEN_FILE` 与 `WORLD_CONTRACT_SOURCE_TOKEN_FILE`（只读身份与已绑定来源的服务身份的令牌文件）；未设置 URL 时跳过。会向该 world 提交并更正一条来源导入，并跑一遍飞轮验收场景（`test-integration/flywheel.test.mjs`：合成会议 → 会后回流 → 本地测试台提问），每次多写一条事实，只对本机或验收环境运行。
 - 语法与导入检查：`npm run check`；类型检查：`npm run typecheck`；静态检查：`npm run lint`。CI 依次执行 `npm test` 和这三项。
 - 格式化：`npm run format`。
 - shell 脚本按实际解释器使用 `sh -n` 或 `bash -n`；Swift 按 `swiftc` 验证。
