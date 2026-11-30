@@ -6,9 +6,8 @@ import { explicitMeetingObjectAnchors } from '@nexus/meeting/object-anchors.mjs'
 // Nexus fast-mouth / slow-brain entry. Replaces main.mjs in the same container
 // (same control port and relay endpoints); main.mjs stays as the rollback path.
 import { writeFile, mkdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { resolveMeetingReceipt } from './join-intent.mjs';
 import { prepareMeetingRestore } from './restore-session.mjs';
 import { SpeechClient } from '@nexus/session/speech.mjs';
@@ -21,6 +20,7 @@ import { FastWake } from '@nexus/meeting/fast-wake.mjs';
 import { voiceProfile } from '@nexus/meeting/voice-profile.mjs';
 import { NativeCaptions, contextOnlyLoop } from '@nexus/meeting/native-captions.mjs';
 import { handleNativeEvents } from './native-events.mjs';
+import { createControlServer } from './control-routes.ts';
 import { appendBackgroundDiagnostic, startRuntimePersistence } from './persistence-runtime.mjs';
 import { handleDurableCommand } from '@nexus/session/durable-command.mjs';
 import { readinessResponse } from '@nexus/session/readiness-status.mjs';
@@ -1112,180 +1112,48 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
     cameraStats,
   });
   let cameraStats = null;
-  const server = createServer(async (req, res) => {
-    try {
-      if (req.method === 'GET' && req.url === '/healthz') {
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(
-          JSON.stringify({
-            ok: !closing,
-            agentMode: 'fast_slow',
-            awaitingMeeting: !meetingNo,
-            revision: env.NEXUS_BUILD_REVISION || null,
-          }),
-        );
-      }
-      // 8.4 /readyz：缓存的存储就绪状态；无引擎为内存模式 ready，lane 冻结/关闭时 503 并附脱敏原因码。
-      // 只读引擎已发布状态，不查库、不做长查询、不阻塞事件循环。
-      if (req.method === 'GET' && req.url === '/readyz') {
-        const ready = readinessResponse({ closing, engine: persistenceEngine });
-        res.writeHead(ready.status, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify(ready.payload));
-      }
-      // The auto-join extension reads only which meeting number to be in (camera reader token).
-      if (req.method === 'GET' && req.url === '/join-target') {
-        const cameraAuth = req.headers.authorization || '',
-          expected = 'Bearer ' + cameraToken;
-        if (cameraAuth.length !== expected.length || !timingSafeEqual(Buffer.from(cameraAuth), Buffer.from(expected))) {
-          res.writeHead(401);
-          return res.end();
-        }
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
+  const staleBinding = () => ({ status: 409, payload: { ok: false, code: 'STALE_BINDING' } });
+  const server = createControlServer({
+    controlToken,
+    cameraToken,
+    operations: {
+      health: () => ({
+        ok: !closing,
+        agentMode: 'fast_slow',
+        awaitingMeeting: !meetingNo,
+        revision: env.NEXUS_BUILD_REVISION || null,
+      }),
+      readiness: () => readinessResponse({ closing, engine: persistenceEngine }),
+      joinTarget: () => {
         // Leave only on an explicit, recent request; no target means "do nothing" (a restart never pulls Nexus out).
         const leaving = leaveTarget && Date.now() - leaveTarget.at < 120000 ? leaveTarget.meetingNo : null;
-        return res.end(
-          JSON.stringify(
-            joinTarget
-              ? { action: 'join', meetingNo: joinTarget.meetingNo, since: joinTarget.at }
-              : leaving
-                ? { action: 'leave', meetingNo: leaving }
-                : { action: null, meetingNo: null },
-          ),
-        );
-      }
-      if (req.method === 'GET' && req.url === '/camera-state') {
-        const cameraAuth = req.headers.authorization || '',
-          expected = 'Bearer ' + cameraToken;
-        if (cameraAuth.length !== expected.length || !timingSafeEqual(Buffer.from(cameraAuth), Buffer.from(expected))) {
-          res.writeHead(401);
-          return res.end();
-        }
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        return res.end(JSON.stringify(board.snapshot({ companyAccess: companyAllowed() })));
-      }
-      // Sender-side video stats from the camera page (resolution, fps, bitrate, limitation reason), diagnostics only.
-      if (req.method === 'POST' && req.url === '/camera-stats') {
-        const cameraAuth = req.headers.authorization || '',
-          expected = 'Bearer ' + cameraToken;
-        if (cameraAuth.length !== expected.length || !timingSafeEqual(Buffer.from(cameraAuth), Buffer.from(expected))) {
-          res.writeHead(401);
-          return res.end();
-        }
-        let raw = '';
-        for await (const chunk of req) {
-          raw += chunk;
-          if (raw.length > 4096) {
-            res.writeHead(413);
-            return res.end();
-          }
-        }
-        const s = JSON.parse(raw || '{}'),
-          num = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
-        cameraStats = {
-          at: new Date().toISOString(),
-          width: num(s.width),
-          height: num(s.height),
-          fps: num(s.fps),
-          kbps: num(s.kbps),
-          targetKbps: num(s.targetKbps),
-          limitation: String(s.limitation || '').slice(0, 20),
-          encoder: String(s.encoder || '').slice(0, 40),
-          layers: num(s.layers),
-          peers: num(s.peers),
-          encoders: num(s.encoders),
-        };
-        return res.end('{"ok":true}');
-      }
-      const auth = req.headers.authorization || '',
-        expected = 'Bearer ' + controlToken;
-      if (
-        req.headers.origin ||
-        auth.length !== expected.length ||
-        !timingSafeEqual(Buffer.from(auth), Buffer.from(expected))
-      ) {
-        res.writeHead(401);
-        return res.end();
-      }
-      if (req.method === 'GET' && req.url === '/identity') {
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(
-          JSON.stringify({
-            ok: true,
-            targetId: env.NEXUS_TARGET_ID || 'nexus-demo',
-            revision: env.NEXUS_BUILD_REVISION || null,
-            agentMode: 'fast_slow',
-          }),
-        );
-      }
-      if (req.method === 'GET' && /^\/executions\/[0-9a-f-]{36}$/.test(req.url)) {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        try {
-          return res.end(JSON.stringify(await assembled.readExecution(req.url.split('/').at(-1))));
-        } catch (error) {
-          res.writeHead(error.code === 'EXECUTION_ACCESS_DENIED' ? 403 : 404);
-          return res.end(JSON.stringify({ code: error.code }));
-        }
-      }
-      if (req.method === 'GET' && req.url === '/inputs') {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        return res.end(JSON.stringify(inputControls.state()));
-      }
-      if (req.method === 'GET' && req.url === '/executions') {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        return res.end(JSON.stringify({ executions: assembled.listExecutions() }));
-      }
-      if (req.method === 'GET' && req.url === '/prompts') {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        return res.end(JSON.stringify(managedPrompts.state()));
-      }
-      if (req.method === 'GET' && req.url === '/state') {
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify(state()));
-      }
-      if (req.method !== 'POST') {
-        res.writeHead(404);
-        return res.end();
-      }
-      let raw = '';
-      for await (const chunk of req) {
-        raw += chunk;
-        if (
-          raw.length >
-          (['/native-events', '/meeting-context', '/meeting-context-events', '/roster-state'].includes(req.url)
-            ? 262144
-            : req.url === '/inputs'
-              ? 32000
-              : 4096)
-        ) {
-          res.writeHead(413);
-          return res.end();
-        }
-      }
-      const body = JSON.parse(raw || '{}');
-      if (req.url === '/inputs') {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        const result = assembled.commandInputs(body);
-        res.writeHead(result.status);
-        return res.end(JSON.stringify(result.payload));
-      }
-      if (req.url === '/prompts') {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        const result = assembled.commandPrompts(body);
-        res.writeHead(result.status);
-        return res.end(JSON.stringify(result.payload));
-      }
-      if (req.url === '/stop') {
+        if (joinTarget) return { action: 'join', meetingNo: joinTarget.meetingNo, since: joinTarget.at };
+        if (leaving) return { action: 'leave', meetingNo: leaving };
+        return { action: null, meetingNo: null };
+      },
+      board: () => board.snapshot({ companyAccess: companyAllowed() }),
+      recordCameraStats: (stats) => {
+        cameraStats = stats;
+      },
+      identity: () => ({
+        ok: true,
+        targetId: env.NEXUS_TARGET_ID || 'nexus-demo',
+        revision: env.NEXUS_BUILD_REVISION || null,
+        agentMode: 'fast_slow',
+      }),
+      state,
+      inputs: () => inputControls.state(),
+      prompts: () => managedPrompts.state(),
+      executions: () => assembled.listExecutions(),
+      execution: (callId) => assembled.readExecution(callId),
+      companyAccessEnabled: companyAllowed,
+      commandInputs: (body) => assembled.commandInputs(body),
+      commandPrompts: (body) => assembled.commandPrompts(body),
+      async stop() {
         agent.stop('operator_stopped');
         await microphone.close();
-      } else if (req.url === '/reset') {
+      },
+      async reset(body) {
         // 6.1 保存型操作：200 等待 context.reset 的 receipt；旧世代（bindingGeneration 不匹配）409。
         const generation = bindingGeneration;
         const ack = await handleDurableCommand({
@@ -1313,11 +1181,9 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
             return event;
           },
         });
-        if (ack.status !== 200) {
-          res.writeHead(ack.status, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify(ack.payload));
-        }
-      } else if (req.url === '/join') {
+        if (ack.status !== 200) return ack;
+      },
+      async join(body) {
         // Auto-join: switch to the meeting (new context) without restarting, then let the browser extension join it.
         if (!/^\d{9,12}$/.test(body.meetingNo || '')) throw Error('Invalid meeting number');
         const generation = bindingGeneration;
@@ -1359,16 +1225,10 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
             );
           },
         });
-        if (ack.status !== 200) {
-          res.writeHead(ack.status, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify(ack.payload));
-        }
+        if (ack.status !== 200) return ack;
         // 6.1：入会意图持久接纳（committed）之后才发布 joinTarget，扩展据此才真正入会；
         // 503（unknown/拒绝）时不发布，避免扩展加入一个尚未持久确认的会议。
-        if (attempt !== joinAttempt) {
-          res.writeHead(409, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ ok: false, code: 'STALE_BINDING' }));
-        }
+        if (attempt !== joinAttempt) return staleBinding();
         leaveTarget = null;
         joinTarget = {
           meetingNo: body.meetingNo,
@@ -1377,9 +1237,9 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
           attempt,
           intent: randomUUID(),
         };
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ ok: true, joinIntent: joinTarget.intent }));
-      } else if (req.url === '/leave') {
+        return { status: 200, payload: { ok: true, joinIntent: joinTarget.intent } };
+      },
+      leave(body) {
         if (body.meetingNo && body.meetingNo !== joinTarget?.meetingNo) throw Error('Not the current target');
         if (body.joinIntent && body.joinIntent !== joinTarget?.intent) throw Error('Not the current join intent');
         leaveTarget = { meetingNo: body.meetingNo || joinTarget?.meetingNo || meetingNo, at: Date.now() };
@@ -1391,7 +1251,8 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
         board.idle();
         audience.revoke('meeting_left');
         session.append('meeting.leave_requested', { meetingNo, meetingId: audience.meetingId || null });
-      } else if (req.url === '/meeting-id') {
+      },
+      async bindInstance(body) {
         const previous =
           audience.meetingId ||
           session.contextEvents().findLast((event) => event.type === 'meeting.instance_bound')?.payload.meetingId;
@@ -1402,117 +1263,108 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
           previousId: previous,
           receipt: body,
         });
-        if (!decision) {
-          res.writeHead(409, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ ok: false, code: 'STALE_BINDING' }));
-        }
-        if (decision !== 'duplicate') {
-          if (!previous && persistenceEngine?.driver?.findFeishuSession) {
-            let restored;
-            try {
-              restored = await prepareMeetingRestore({
-                store,
-                findSession: () =>
-                  persistenceEngine.driver.findFeishuSession({ meetingNo, instanceId: body.meetingId }),
-                currentBinding: () => ({
-                  target: joinTarget,
-                  session,
-                  generation: bindingGeneration,
-                  contextId: session.context.id,
-                }),
-              });
-            } catch (error) {
-              if (error.code !== 'STALE_BINDING') throw error;
-              res.writeHead(409, { 'Content-Type': 'application/json' });
-              return res.end(JSON.stringify({ ok: false, code: 'STALE_BINDING' }));
-            }
-            if (restored) {
-              agent.stop('restore_session');
-              agent.resetConversation();
-              fastWake.stopStream();
-              nativeCaptions.stop();
-              meeting = store.installRestore(restored);
-              session = openBoundSession(meeting.id);
-              bindNativeCaptions({ no: meetingNo, generation: ++bindingGeneration, boundSession: session });
-              traceBridge.newThread(session.context.id || meeting.id);
-              board.idle();
-            }
+        if (!decision) return staleBinding();
+        if (decision === 'duplicate') return;
+        if (!previous && persistenceEngine?.driver?.findFeishuSession) {
+          let restored;
+          try {
+            restored = await prepareMeetingRestore({
+              store,
+              findSession: () => persistenceEngine.driver.findFeishuSession({ meetingNo, instanceId: body.meetingId }),
+              currentBinding: () => ({
+                target: joinTarget,
+                session,
+                generation: bindingGeneration,
+                contextId: session.context.id,
+              }),
+            });
+          } catch (error) {
+            if (error.code !== 'STALE_BINDING') throw error;
+            return staleBinding();
           }
-          const lifecycle = session
-            .contextEvents()
-            .findLast(
-              (event) =>
-                (event.type === 'meeting.leave_requested' || event.type === 'meeting.instance_bound') &&
-                event.payload.meetingId === body.meetingId,
-            );
-          const ageMs = lifecycle?.type === 'meeting.leave_requested' ? Date.now() - lifecycle.at : null;
-          const expiredReconnect = ageMs != null && (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 300000);
-          if (decision === 'new_instance' || expiredReconnect) {
-            closeDeep('new_meeting_instance');
-            traceBridge.newThread();
-            corrector?.reset();
-            guard.reset();
-            agent.stop('new_meeting_instance');
+          if (restored) {
+            agent.stop('restore_session');
             agent.resetConversation();
             fastWake.stopStream();
             nativeCaptions.stop();
-            materials.reset();
-            session.resetContext('new_meeting_instance');
+            meeting = store.installRestore(restored);
+            session = openBoundSession(meeting.id);
             bindNativeCaptions({ no: meetingNo, generation: ++bindingGeneration, boundSession: session });
-            audience = new OpenAudience({ meetingNo, meetingId: body.meetingId });
-            materials = new MeetingMaterials({
-              meetingNo,
-              meetingId: body.meetingId,
-              reader: new MeetingDocumentReader(),
-              allowed: companyAllowed,
-              selfId: NEXUS_OPEN_ID,
-              onEvent: () => {
-                resetBrief();
-                pushPersona();
-              },
-            });
-            briefingSignature = '';
-            resetBrief();
-            agent.setBriefing('');
-            agent.setAnticipated([]);
+            traceBridge.newThread(session.context.id || meeting.id);
             board.idle();
           }
-          session.append('meeting.instance_bound', {
+        }
+        const lifecycle = session
+          .contextEvents()
+          .findLast(
+            (event) =>
+              (event.type === 'meeting.leave_requested' || event.type === 'meeting.instance_bound') &&
+              event.payload.meetingId === body.meetingId,
+          );
+        const ageMs = lifecycle?.type === 'meeting.leave_requested' ? Date.now() - lifecycle.at : null;
+        const expiredReconnect = ageMs != null && (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 300000);
+        if (decision === 'new_instance' || expiredReconnect) {
+          closeDeep('new_meeting_instance');
+          traceBridge.newThread();
+          corrector?.reset();
+          guard.reset();
+          agent.stop('new_meeting_instance');
+          agent.resetConversation();
+          fastWake.stopStream();
+          nativeCaptions.stop();
+          materials.reset();
+          session.resetContext('new_meeting_instance');
+          bindNativeCaptions({ no: meetingNo, generation: ++bindingGeneration, boundSession: session });
+          audience = new OpenAudience({ meetingNo, meetingId: body.meetingId });
+          materials = new MeetingMaterials({
             meetingNo,
             meetingId: body.meetingId,
-            continued: (decision === 'reconnect' || Boolean(lifecycle)) && !expiredReconnect,
+            reader: new MeetingDocumentReader(),
+            allowed: companyAllowed,
+            selfId: NEXUS_OPEN_ID,
+            onEvent: () => {
+              resetBrief();
+              pushPersona();
+            },
           });
-          audience.meetingId = body.meetingId;
-          materials.meetingId = body.meetingId;
-          traceBridge.newThread(session.context.id || meeting.id);
-          if (body.replacesMeetingId) joinTarget.replacedMeetingId = body.replacesMeetingId;
-          joinTarget.meetingId = body.meetingId;
+          briefingSignature = '';
+          resetBrief();
+          agent.setBriefing('');
+          agent.setAnticipated([]);
+          board.idle();
         }
-      }
-      // Push to talk from the keyboard-mic helper: {action:'down'|'up'|'stop'}; the response says whether it took effect.
-      // 'stop' (the helper's stop key) silences Nexus at once, fallback speech included, and returns the canvas to the orb.
-      else if (req.url === '/ptt') {
-        if (!['down', 'up', 'stop'].includes(body.action)) throw Error('Unexpected action');
-        if (body.action === 'stop') {
+        session.append('meeting.instance_bound', {
+          meetingNo,
+          meetingId: body.meetingId,
+          continued: (decision === 'reconnect' || Boolean(lifecycle)) && !expiredReconnect,
+        });
+        audience.meetingId = body.meetingId;
+        materials.meetingId = body.meetingId;
+        traceBridge.newThread(session.context.id || meeting.id);
+        if (body.replacesMeetingId) joinTarget.replacedMeetingId = body.replacesMeetingId;
+        joinTarget.meetingId = body.meetingId;
+      },
+      ptt(action) {
+        // 'stop' (the helper's stop key) silences Nexus at once, fallback speech included, and returns the canvas to the orb.
+        if (action === 'stop') {
           const applied = agent.hush('stop_key');
           if (microphone.current) microphone.close().catch(() => {});
           board.idle('继续听会');
-          res.setHeader('Content-Type', 'application/json');
-          return res.end(JSON.stringify({ ok: true, applied, wakeMode: agent.wakeMode }));
+          return { status: 200, payload: { ok: true, applied, wakeMode: agent.wakeMode } };
         }
-        const applied = body.action === 'down' ? agent.pttDown() : agent.pttUp();
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ ok: true, applied, wakeMode: agent.wakeMode }));
-      } else if (req.url === '/wake-mode') {
-        if (!['ptt', 'voice'].includes(body.mode)) throw Error('Unexpected mode');
-        agent.setWakeMode(body.mode);
+        const applied = action === 'down' ? agent.pttDown() : agent.pttUp();
+        return { status: 200, payload: { ok: true, applied, wakeMode: agent.wakeMode } };
+      },
+      setWakeMode(mode) {
+        agent.setWakeMode(mode);
         session.append('fastslow.wake_mode', { mode: agent.wakeMode });
-      } else if (req.url === '/native-start') {
+      },
+      startNativeCaptions(body) {
         if (leaveTarget || body.meetingId !== audience.meetingId) throw Error('Unexpected native meeting');
         nativeCaptions.start(body);
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ ok: true, companyAccessEnabled: companyAllowed(), bindingGeneration }));
-      } else if (req.url === '/native-events') {
+        return { status: 200, payload: { ok: true, companyAccessEnabled: companyAllowed(), bindingGeneration } };
+      },
+      async ingestNativeEvents(body) {
         // 6.1/6.2 ACK 语义：整批验证→查原 receipt→复核 generation→同步接纳→等待 durable→200；
         // 校验失败仍由外层 catch 映射 400。durable unknown → 503 COMMIT_UNKNOWN，确定拒绝 → 503 不可重试。
         const ack = await handleNativeEvents({
@@ -1522,30 +1374,28 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
           engine: persistenceEngine,
           getBindingGeneration: () => bindingGeneration,
         });
-        if (ack.status !== 200) {
-          res.writeHead(ack.status, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify(ack.payload));
-        }
-        res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify({ ...ack.payload, companyAccessEnabled: companyAllowed() }));
-      } else if (req.url === '/native-stop') {
-        if (body.meetingId !== audience.meetingId || body.bindingGeneration !== bindingGeneration) {
-          res.writeHead(409, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ ok: false, code: 'STALE_BINDING' }));
-        }
+        if (ack.status !== 200) return ack;
+        return { status: 200, payload: { ...ack.payload, companyAccessEnabled: companyAllowed() } };
+      },
+      stopNativeCaptions(body) {
+        if (body.meetingId !== audience.meetingId || body.bindingGeneration !== bindingGeneration)
+          return staleBinding();
         nativeCaptions.stop();
-      }
+      },
       // Stop the answer in flight only when access actually goes from open to closed; while it is
       // already closed, repeated roster or failure signals must not keep cutting Nexus off mid-sentence.
-      else if (req.url === '/roster-state') {
+      observeRoster(body) {
         const was = audience.valid;
         if (!audience.observe(body) && was) agent.stop(audience.reason || 'meeting_audience_changed');
         materials.observe(body);
-      } else if (req.url === '/meeting-context') {
+      },
+      observeMeetingContext(body) {
         materials.observe(body);
-      } else if (req.url === '/meeting-context-events') {
+      },
+      ingestMeetingContextEvents(body) {
         materials.ingest({ ...body, history: true });
-      } else if (req.url === '/company-approval') {
+      },
+      setCompanyAccess(body) {
         if (body.enabled === true) {
           if (body.meetingNo !== meetingNo || body.verifiedAudience !== '林知远,Nexus')
             throw Error('Unexpected audience');
@@ -1555,16 +1405,8 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
           audience.revoke();
           if (was) agent.stop('company_access_changed');
         }
-      } else {
-        res.writeHead(404);
-        return res.end();
-      }
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ ok: true, companyAccessEnabled: companyAllowed() }));
-    } catch {
-      res.writeHead(400);
-      res.end(JSON.stringify({ ok: false }));
-    }
+      },
+    },
   });
   await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
   console.log(JSON.stringify({ type: 'voice.ready', port, agentMode: 'fast_slow' }));
