@@ -6,7 +6,7 @@ import { createLocalApp } from '../apps/local/app.mjs';
 import { createDeepThinker } from '../packages/dialogue/src/deep-think.mjs';
 import { FastSlowAgent } from '../packages/dialogue/src/fast-slow.mjs';
 import { earlierSummary, updateEarlierSummary } from './helpers/fast-slow-internals.mjs';
-import { createInputControls } from '../packages/dialogue/src/input-controls.mjs';
+import { createInputControls } from '../packages/dialogue/src/input-controls.ts';
 
 test('same-context process recreation does not silently restore temporary material overrides', () => {
   const getScope = () => ({ meetingId: 'synthetic', contextId: 'synthetic-context' });

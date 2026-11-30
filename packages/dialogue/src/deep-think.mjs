@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { personaPrompt, personaVersion } from './persona.mjs';
+import { personaPrompt, personaVersion } from './persona.ts';
 
 // Slow thinking, first version (user 10-26): only when someone asks for it outright, TKOS Chat looks things up
 // and reasons (it has the company tools), then the slow brain rewrites its research in Nexus's voice. One Chat

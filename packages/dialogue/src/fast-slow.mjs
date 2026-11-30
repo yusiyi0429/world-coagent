@@ -1,5 +1,5 @@
 import { beijingPeriod, requestedPeriod } from '@nexus/session/meeting-period.mjs';
-import { checkedAnswerEvidence } from './answer-evidence.mjs';
+import { checkedAnswerEvidence } from './answer-evidence.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import {
   buildRagPack,
@@ -14,7 +14,7 @@ import { briefAgeSec, briefSource } from '@nexus/knowledge/standing-brief.ts';
 import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, spokenChars } from './barge-in.mjs';
 import { correctTerms } from '@nexus/knowledge/glossary.ts';
-import { personaPrompt } from './persona.mjs';
+import { personaPrompt } from './persona.ts';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
 import { abortable } from '@nexus/session/abortable.mjs';
 
@@ -154,7 +154,7 @@ export const baseSystemRole = fastSystemRole();
 export const baseSpeakingStyle =
   '成熟、沉稳、有分量的男性同事。结论先行，句子短，一句一个意思，有分量不啰嗦，口语化，不念稿，不刻意热情。';
 
-import { selectDialogue } from './model-dialogue.mjs';
+import { selectDialogue } from './model-dialogue.ts';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 import { DeepResearch } from './deep-research.ts';
 import { FactCorrection, correctionVersion } from './fact-correction.ts';

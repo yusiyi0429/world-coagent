@@ -1,13 +1,13 @@
 import { isIP } from 'node:net';
 import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
-import { AnswerEvidenceRegion } from '@nexus/dialogue/answer-evidence.mjs';
+import { AnswerEvidenceRegion } from '@nexus/dialogue/answer-evidence.ts';
 import { AuricleVad } from '@nexus/dialogue/auricle-vad.mjs';
-import { MeetingBoard } from '@nexus/dialogue/board.mjs';
+import { MeetingBoard } from '@nexus/dialogue/board.ts';
 import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.mjs';
 import { chatConfig, createChatClient, createDeepThinker } from '@nexus/dialogue/deep-think.mjs';
 import { FastSlowAgent } from '@nexus/dialogue/fast-slow.mjs';
 import { createFastReadiness } from '@nexus/dialogue/fast-readiness.mjs';
-import { createInputControls } from '@nexus/dialogue/input-controls.mjs';
+import { createInputControls } from '@nexus/dialogue/input-controls.ts';
 import { createTracer as createLangfuseTracer } from '@nexus/observability/langfuse-trace.mjs';
 import { createTracer } from '@nexus/observability/langsmith-trace.mjs';
 import { createManagedPrompts } from '@nexus/observability/managed-prompts.mjs';

@@ -17,14 +17,14 @@ import { WorldReader } from '@nexus/session/world.mjs';
 import { createWorldClient } from '@nexus/world/client.ts';
 import { PulseMicrophone, receiveMeetingAudio } from '@nexus/feishu/audio.mjs';
 import { FastWake } from '@nexus/dialogue/fast-wake.mjs';
-import { voiceProfile } from '@nexus/dialogue/voice-profile.mjs';
+import { voiceProfile } from '@nexus/dialogue/voice-profile.ts';
 import { NativeCaptions, contextOnlyLoop } from '@nexus/feishu/native-captions.mjs';
 import { handleNativeEvents } from './native-events.mjs';
 import { createControlServer } from './control-routes.ts';
 import { appendBackgroundDiagnostic, startRuntimePersistence } from './persistence-runtime.mjs';
 import { handleDurableCommand } from '@nexus/session/durable-command.mjs';
 import { readinessResponse } from '@nexus/session/readiness-status.mjs';
-import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
+import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.ts';
 import { OpenAudience } from '@nexus/feishu/audience.mjs';
 import { MeetingMaterials } from '@nexus/knowledge/meeting-materials.ts';
 import { MeetingDocumentReader } from '@nexus/knowledge/meeting-documents.ts';
@@ -32,7 +32,7 @@ import { RealtimeDialog } from '@nexus/dialogue/realtime-dialog.mjs';
 import { StreamPlayer } from '@nexus/feishu/stream-player.mjs';
 import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogue/fast-slow.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
-import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.mjs';
+import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.ts';
 import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';
 import { MeetingCorrector } from '@nexus/dialogue/correction.mjs';
 import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
@@ -149,7 +149,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
       } catch {}
     },
   });
-  // What Nexus can perceive (capabilities.mjs): one switch, read by both the fast mouth and the slow brain.
+  // What Nexus can perceive (capabilities.ts): one switch, read by both the fast mouth and the slow brain.
   const capabilities = meetingCapabilities(env),
     capabilityNote = capabilityNotes(capabilities);
   const world = adapters.world;

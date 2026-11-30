@@ -1,4 +1,30 @@
-export function selectDialogue(window, { turnId, validate }) {
+import type { Source } from '@nexus/knowledge/types.ts';
+
+export type DialogueMessage = {
+  id?: string;
+  turnId: string;
+  role: string;
+  status: string;
+  channel?: string;
+  orderSeq?: number;
+  content: { text?: unknown }[];
+  inputScope?: unknown;
+  inputSources?: Source[];
+};
+
+export type MessageWindow = {
+  conversationId?: string | null;
+  messages?: DialogueMessage[];
+  currentMessage?: DialogueMessage | null;
+  truncated?: boolean;
+};
+
+type Block = { text: string };
+
+export function selectDialogue(
+  window: MessageWindow | null | undefined,
+  { turnId, validate }: { turnId: string; validate: (scope: unknown, sources: Source[]) => boolean },
+) {
   const candidates = (window?.messages ?? []).filter(
     (message) =>
       message.turnId !== turnId &&
@@ -7,7 +33,7 @@ export function selectDialogue(window, { turnId, validate }) {
           message.channel === 'audio' &&
           ['spoken', 'partially_spoken'].includes(message.status))),
   );
-  const blocked = new Set();
+  const blocked = new Set<string>();
   for (const message of candidates) {
     if (!message.inputScope || !validate(message.inputScope, message.inputSources ?? [])) blocked.add(message.turnId);
   }
@@ -19,7 +45,10 @@ export function selectDialogue(window, { turnId, validate }) {
   };
 }
 
-export function retainedDialogue(window, { share = 1, lean = false } = {}) {
+export function retainedDialogue(
+  window: MessageWindow | null | undefined,
+  { share = 1, lean = false }: { share?: number; lean?: boolean } = {},
+) {
   const history = lean ? [] : (window?.messages ?? []);
   const turns = [...new Set(history.map((message) => message.turnId))];
   const kept = new Set(turns.slice(-Math.max(1, Math.ceil(turns.length * share))));
@@ -29,10 +58,29 @@ export function retainedDialogue(window, { share = 1, lean = false } = {}) {
 }
 
 export function buildDialogue(
-  window,
-  { input, question, redact, share = 1, lean = false, blockType = 'text', blocks = null },
+  window: MessageWindow | null | undefined,
+  {
+    input,
+    question,
+    redact,
+    share = 1,
+    lean = false,
+    blockType = 'text',
+    blocks = null,
+  }: {
+    input: string;
+    question?: unknown;
+    redact: (text: string) => string;
+    share?: number;
+    lean?: boolean;
+    blockType?: string;
+    blocks?: Block[] | null;
+  },
 ) {
-  const messages = retainedDialogue(window, { share, lean }).map((message) => ({
+  const messages: { role: string; content: string | { type: string; text: string }[] }[] = retainedDialogue(window, {
+    share,
+    lean,
+  }).map((message) => ({
     role: message.role,
     content: redact(message.content.map((part) => String(part.text ?? '')).join('\n')),
   }));

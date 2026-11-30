@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { QuestionFeedback } from '../packages/dialogue/src/question-feedback.mjs';
+import { QuestionFeedback } from '../packages/dialogue/src/question-feedback.ts';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
 import { VoiceLoop } from '../packages/dialogue/src/voice-loop.mjs';

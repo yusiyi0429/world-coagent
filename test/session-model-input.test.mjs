@@ -6,7 +6,7 @@ import { finishSpokenAnswer, useRealtime } from './helpers/fast-slow-internals.m
 import { createSlowBrain } from '../packages/dialogue/src/slow-brain.mjs';
 import { MeetingStore } from '../packages/session/src/store.mjs';
 import { MeetingSession } from '../packages/session/src/session.mjs';
-import { fastslowRecordedEventTypes } from '../packages/dialogue/src/fastslow-event-policy.mjs';
+import { fastslowRecordedEventTypes } from '../packages/dialogue/src/fastslow-event-policy.ts';
 import { createLocalApp } from '../apps/local/app.mjs';
 import { createMockServices } from '../apps/local/mock-services.mjs';
 

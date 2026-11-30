@@ -15,7 +15,7 @@ import {
   startVisual,
 } from './helpers/fast-slow-internals.mjs';
 import { StreamPlayer } from '../packages/feishu/src/stream-player.mjs';
-import { MeetingBoard } from '../packages/dialogue/src/board.mjs';
+import { MeetingBoard } from '../packages/dialogue/src/board.ts';
 
 function fixture({
   waitBeforeReceipt = false,

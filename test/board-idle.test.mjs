@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MeetingBoard, hasContent as boardHasContent } from '../packages/dialogue/src/board.mjs';
+import { MeetingBoard, hasContent as boardHasContent } from '../packages/dialogue/src/board.ts';
 
 // The camera draws the Nexus orb only when the board has no content (camera/render-board.js hasContent).
 const hasContent = (s) => {

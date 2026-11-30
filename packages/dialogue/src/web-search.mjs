@@ -1,4 +1,4 @@
-import { personaPrompt } from './persona.mjs';
+import { personaPrompt } from './persona.ts';
 
 export async function researchWeb({
   question,

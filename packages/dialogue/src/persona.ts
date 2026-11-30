@@ -8,7 +8,9 @@ import { glossaryNote } from '@nexus/knowledge/glossary.ts';
 // rules) is shared; each mode adds only its own "how to answer". The files are read when a prompt is built, so an
 // edited file (NEXUS_PERSONA_DIR, e.g. a mounted folder) takes effect without rebuilding the image.
 const bundled = join(dirname(fileURLToPath(import.meta.url)), 'persona');
-export const personaModes = {
+export type PersonaSection = { name: string; origin: string; text: string };
+
+export const personaModes: Record<string, string[]> = {
   'search-query': ['search-query'],
   fast: ['core', 'fast'], // the voice: one judgement, then stop
   'slow-quick': ['core', 'slow-quick'], // the slow brain on every question
@@ -16,10 +18,10 @@ export const personaModes = {
   'chat-research': ['chat-research'], // the message sent to TKOS Chat
 };
 const files = ['core', 'fast', 'slow-quick', 'slow-deep', 'boards', 'chat-research', 'search-query'];
-export const personaDir = (env = process.env) => env.NEXUS_PERSONA_DIR || bundled;
+export const personaDir = (env: NodeJS.ProcessEnv = process.env) => env.NEXUS_PERSONA_DIR || bundled;
 
-const cache = new Map();
-function read(dir, name) {
+const cache = new Map<string, { mtimeMs: number; size: number; text: string }>();
+function read(dir: string, name: string) {
   const path = join(dir, name + '.md'),
     { mtimeMs, size } = statSync(path),
     hit = cache.get(path);
@@ -29,7 +31,7 @@ function read(dir, name) {
   return text;
 }
 // A file missing from an override folder comes from the bundled copy.
-function file(name) {
+function file(name: string) {
   const dir = personaDir();
   try {
     return read(dir, name);
@@ -39,17 +41,17 @@ function file(name) {
   }
 }
 
-export function personaSections(mode, vars = {}) {
+export function personaSections(mode: string, vars: Record<string, string> = {}): PersonaSection[] {
   const parts = personaModes[mode];
   if (!parts) throw Error('Unknown persona mode: ' + mode);
-  const fill = { glossary: glossaryNote(), boards: file('boards'), ...vars };
+  const fill: Record<string, string> = { glossary: glossaryNote(), boards: file('boards'), ...vars };
   return parts.map((name) => ({
     name,
     origin: 'local_persona',
     text: file(name).replace(/\{\{(\w+)\}\}/g, (m, k) => fill[k] ?? m),
   }));
 }
-export function personaPrompt(mode, vars = {}) {
+export function personaPrompt(mode: string, vars: Record<string, string> = {}) {
   return personaSections(mode, vars)
     .map((part) => part.text)
     .join('\n\n');

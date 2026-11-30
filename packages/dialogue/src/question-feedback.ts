@@ -1,7 +1,32 @@
 // A short receipt confirms audio activity after wake, not the question's meaning
 // or speaker identity. Feishu captions remain authoritative for the actual task.
+export type FeedbackCapture = { acknowledgedAt: number; audioHeardAt?: number };
+
+type PauseHandler = (capture: FeedbackCapture, pause: { audioEndMs: number | null; voiceMs: number }) => void;
+
 export class QuestionFeedback {
-  constructor({ clock = Date.now, onPause, settleMs = 1000, minVoiceMs = 300, guardMs = 150 } = {}) {
+  declare clock: () => number;
+  declare onPause: PauseHandler;
+  declare settleMs: number;
+  declare minVoiceMs: number;
+  declare guardMs: number;
+  declare capture: FeedbackCapture | null | undefined;
+  declare voiceMs: number;
+  declare lastEndMs: number | null;
+  declare sent: boolean;
+  constructor({
+    clock = Date.now,
+    onPause,
+    settleMs = 1000,
+    minVoiceMs = 300,
+    guardMs = 150,
+  }: {
+    clock?: () => number;
+    onPause: PauseHandler;
+    settleMs?: number;
+    minVoiceMs?: number;
+    guardMs?: number;
+  }) {
     Object.assign(this, { clock, onPause, settleMs, minVoiceMs, guardMs });
     this.reset();
   }
@@ -11,14 +36,24 @@ export class QuestionFeedback {
     this.lastEndMs = null;
     this.sent = false;
   }
-  sync(capture) {
+  sync(capture: FeedbackCapture | null | undefined): capture is FeedbackCapture {
     if (this.capture !== capture) {
       this.reset();
       this.capture = capture;
     }
     return Boolean(capture);
   }
-  push({ capture, voiced, startMs, durationMs }) {
+  push({
+    capture,
+    voiced,
+    startMs,
+    durationMs,
+  }: {
+    capture: FeedbackCapture | null | undefined;
+    voiced: boolean;
+    startMs: number;
+    durationMs: number;
+  }) {
     if (!this.sync(capture) || this.sent || !voiced) return;
     const endMs = startMs + durationMs,
       after = capture.acknowledgedAt + this.guardMs;
@@ -30,12 +65,12 @@ export class QuestionFeedback {
     // It never identifies the speaker or supplies text to the answering model.
     capture.audioHeardAt = this.clock();
   }
-  tick(capture) {
+  tick(capture: FeedbackCapture | null | undefined) {
     if (
       !this.sync(capture) ||
       this.sent ||
       this.voiceMs < this.minVoiceMs ||
-      this.clock() - this.lastEndMs < this.settleMs
+      this.clock() - Number(this.lastEndMs) < this.settleMs
     )
       return;
     this.sent = true;

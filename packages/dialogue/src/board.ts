@@ -1,11 +1,47 @@
-const clean = (value, max) =>
+export type BoardPoint = { label: string; text: string };
+
+export type BoardValue = {
+  revision: number;
+  kind: string;
+  phase: string;
+  label: string;
+  title: string;
+  question: string;
+  points: unknown[];
+  panels?: unknown[];
+  rows?: unknown[];
+  tasks?: unknown[];
+  values?: unknown[];
+  data?: unknown[];
+  hand?: unknown;
+  evidence?: unknown[];
+  [field: string]: unknown;
+};
+
+type BoardPatch = Partial<BoardValue> & { clearAnswer?: boolean; explicit?: boolean };
+
+type ModelBoard = { title?: unknown; points?: { label?: unknown; text?: unknown }[] };
+
+type BoardEvent = {
+  type: string;
+  payload: {
+    question?: string;
+    stage?: string;
+    text?: string;
+    code?: string;
+    metrics?: { streaming?: boolean };
+    board?: BoardPatch & ModelBoard;
+  };
+};
+
+const clean = (value: unknown, max: number) =>
   typeof value === 'string'
     ? value
         .replace(/[\u0000-\u001f]/g, ' ')
         .trim()
         .slice(0, max)
     : '';
-export function answerBoard(answer, question = '') {
+export function answerBoard(answer: { text?: unknown; board?: ModelBoard | null }, question: unknown = '') {
   const value = answer.board,
     spoken = String(answer.text || '');
   const points = Array.isArray(value?.points)
@@ -18,7 +54,7 @@ export function answerBoard(answer, question = '') {
         .filter((point) => point.text && spoken.includes(point.text))
     : [];
   if (points.length) {
-    const title = clean(value.title, 30);
+    const title = clean(value?.title, 30);
     return { title: title && spoken.includes(title) ? title : '我的判断', points };
   }
   // No extra model request. Fall back to exact answer sentences, never invent claims.
@@ -32,7 +68,7 @@ export function answerBoard(answer, question = '') {
 }
 
 // Same test as camera/render-board.js: the orb is drawn only when the board has no content.
-export const hasContent = (s) => {
+export const hasContent = (s: Partial<BoardValue>) => {
   const k = s.kind || 'points';
   return k === 'scene'
     ? (s.panels || []).length > 0
@@ -47,7 +83,11 @@ export const hasContent = (s) => {
             : (s.data || []).length > 0;
 };
 export class MeetingBoard {
-  constructor({ clock = Date.now } = {}) {
+  declare clock: () => number;
+  declare value: BoardValue;
+  declare changedAt: number;
+  declare chatSeq: number;
+  constructor({ clock = Date.now }: { clock?: () => number } = {}) {
     this.clock = clock;
     this.reset();
   }
@@ -90,13 +130,13 @@ export class MeetingBoard {
       question: '',
     };
   }
-  set({ clearAnswer = false, ...patch }) {
+  set({ clearAnswer = false, ...patch }: BoardPatch) {
     const cleared = clearAnswer ? { ...this.clear(), hand: this.value.hand, visualStartedAt: null } : {};
     this.value = { ...this.value, ...cleared, ...patch, revision: this.value.revision + 1 };
     this.changedAt = this.clock();
   }
   // Outbox for the meeting chat: the browser extension posts each new id once. Kept apart from the canvas fields.
-  postChat(text, question = '') {
+  postChat(text: unknown, question: unknown = '') {
     const id = (this.chatSeq = (this.chatSeq || 0) + 1) + '-' + Date.now();
     const head = clean(question, 40);
     this.value = {
@@ -112,7 +152,7 @@ export class MeetingBoard {
   }
   // After an answer, the screen goes back to the orb once nothing has happened for quietMs.
   // busy (Nexus talking, a question being asked or answered) counts as activity.
-  idleIfQuiet({ quietMs = 20000, busy = false } = {}) {
+  idleIfQuiet({ quietMs = 20000, busy = false }: { quietMs?: number; busy?: boolean } = {}) {
     const now = this.clock();
     if (busy || this.value.hand) {
       this.changedAt = now;
@@ -124,7 +164,7 @@ export class MeetingBoard {
     this.idle();
     return true;
   }
-  event(event) {
+  event(event: BoardEvent) {
     const p = event.payload;
     if (event.type === 'answer.started')
       this.set({ ...this.clear(), phase: 'thinking', label: '正在整理思路', question: clean(p.question, 90) });
@@ -165,7 +205,7 @@ export class MeetingBoard {
       });
     if (event.type === 'context.reset') this.reset();
   }
-  snapshot({ companyAccess = false, clearAnswer = false } = {}) {
+  snapshot({ companyAccess = false, clearAnswer = false }: { companyAccess?: boolean; clearAnswer?: boolean } = {}) {
     return {
       ...this.value,
       companyAccess,

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { researchWeb } from './web-search.mjs';
-import { buildDialogue, retainedDialogue } from './model-dialogue.mjs';
+import { buildDialogue, retainedDialogue } from './model-dialogue.ts';
 import { createExecutionCapture } from '@nexus/observability/model-execution.mjs';
 import { buildModelContext, locateInputComposition } from './model-context.mjs';
-import { checkedAnswerEvidence } from './answer-evidence.mjs';
+import { checkedAnswerEvidence } from './answer-evidence.ts';
 import { sourceLabel } from '@nexus/knowledge/standing-brief.ts';
 import { countRedactions } from './redaction.mjs';
-import { personaPrompt, personaVersion, personaSections } from './persona.mjs';
+import { personaPrompt, personaVersion, personaSections } from './persona.ts';
 // Slow brain: deep reasoning that runs beside the realtime voice and never blocks it.
 // It decides on its own whether a supplement is worth saying.
 // The slow brain's instructions: the persona core plus its own layer (persona/slow-quick.md), read per call.
@@ -310,7 +310,7 @@ export function claudeEvent(event, state) {
 const channelFault = (code) =>
   /^SLOW_(STALLED|NETWORK|INCOMPLETE|FAILED_EVENT|HTTP_(408|429|5\d\d))$/.test(String(code || ''));
 // redact: the shared sensitive-rules filter (redaction.mjs), applied to briefing, sources and transcript.
-// notes: extra standing instructions (capabilities.mjs), appended to the system instructions.
+// notes: extra standing instructions (capabilities.ts), appended to the system instructions.
 // fallbackModel: the second try after a channel failure goes there (TokenHub, same key).
 // hedgeMs: for a question asked with hedge (an analysis question), the backup model starts alongside when the
 // primary has sent nothing after hedgeMs (15 s: ~11% of normal Claude calls, against ~18% at 12 s); the first full

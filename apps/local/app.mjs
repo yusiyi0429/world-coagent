@@ -13,7 +13,7 @@ import { slowModelDefault } from '@nexus/dialogue/slow-brain.mjs';
 import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.mjs';
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { validateLiveConfig, worldOrigin } from '@nexus/config/env.mjs';
-import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.mjs';
+import { fastslowRecordedEventTypes } from '@nexus/dialogue/fastslow-event-policy.ts';
 import { sourceReferences } from '@nexus/observability/model-execution.mjs';
 import { fromWorld } from '@nexus/knowledge/briefing.ts';
 import { TextDialog } from './text-dialog.mjs';
