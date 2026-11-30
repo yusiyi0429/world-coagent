@@ -6,6 +6,7 @@ import {
   recentTranscriptText,
   fromWorld,
   meetingInfoOf,
+  preferCaptions,
   silenceNote,
   responsibilityQuotes,
 } from './briefing.mjs';
@@ -14,7 +15,6 @@ import { ClientEvent } from './realtime-dialog.mjs';
 import { BargeInDetector, heardText } from './barge-in.mjs';
 import { correctTerms } from './glossary.mjs';
 import { personaPrompt } from './persona.mjs';
-import { deepAsk, deepSummary } from './deep-think.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
 import { abortable } from '@nexus/session/abortable.mjs';
 
@@ -181,14 +181,6 @@ const bigramOverlap = (a, b) => {
   for (const k of small) if (big.has(k)) hit++;
   return hit / small.size;
 };
-// For the slow brain and the earlier summary: where Feishu's caption and the streaming text disagree on the same
-// stretch, the caption's words (later, but right about names; 10-26). Live decisions keep the streaming text.
-export const preferCaptions = (entries) =>
-  (entries || []).map((e) =>
-    e.payload?.calibration === 'conflict' && e.payload.nativeText
-      ? { ...e, payload: { ...e.payload, text: e.payload.nativeText } }
-      : e,
-  );
 export const relay = (text) => '请逐字说出下面这段话，不加开场白、不加结尾、不改写：' + text;
 // Heard text of an interrupted answer stays relevant for a follow-up this long.
 const heardTtlMs = 120000;
@@ -250,6 +242,7 @@ export const baseSpeakingStyle =
   '成熟、沉稳、有分量的男性同事。结论先行，句子短，一句一个意思，有分量不啰嗦，口语化，不念稿，不刻意热情。';
 
 import { selectDialogue, sourceReferences } from './model-dialogue.mjs';
+import { DeepResearch } from './dialogue/deep-research.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -329,7 +322,6 @@ export class FastSlowAgent {
     timers = { setTimeout, clearTimeout },
   } = {}) {
     Object.assign(this, {
-      deepThink,
       redact,
       knownNames,
       raiseNotice,
@@ -463,8 +455,26 @@ export class FastSlowAgent {
     this.earlierBusy = false;
     this.earlierCheckAt = 0;
     this.earlierToken = 0;
-    // Deep thoughts of this meeting (TKOS Chat), for the report after it.
-    this.deepLog = [];
+    this.deepResearch = new DeepResearch(deepThink, {
+      clock: () => this.clock(),
+      emit: (type, payload) => this.emit(type, payload),
+      showBoard: (patch) => this.onBoard(patch),
+      setTimeout: (callback, delayMs) => this.timers.setTimeout(callback, delayMs),
+      companyAvailable: () => this.companyAvailable(),
+      canUseAnswer: (turn, sources) => this.canUseAnswer(turn, sources),
+      revalidateSources: this.revalidateSources,
+      briefing: () => this.briefing,
+      earlierFor: (entries) => this.earlierFor(entries),
+      isRunning: () => this.running,
+      isPlaying: (turn) => this.turn === turn && !turn.done,
+      queueSpeech: (item) => {
+        if (this.latestAnswerId === item.job.answerId) this.slowQueue.push(item);
+        else this.backlog.push(item);
+        this.raiseHand(item, 'deep_ready');
+        this.trySlow();
+      },
+      toChat: (job, text, reason) => this.toChat(job, text, reason),
+    });
     this.bargeIn = vad ? new BargeInDetector({ vad, onEvent: (type, payload) => this.onBargeIn(type, payload) }) : null;
   }
   get speaking() {
@@ -1398,7 +1408,7 @@ export class FastSlowAgent {
         '📌 记录：' + body.replace(/^(?:nexus[，,。\s]*)/i, '').slice(0, 400),
         'note',
       );
-    if (this.startDeep(turn, { sources, entries }) && !thinking)
+    if (this.deepResearch.start(turn, { sources, entries }) && !thinking)
       items.splice(items.length - 1, 0, {
         title: '【已开始深入查】',
         content: '后台已经开始深入查这个问题，几分钟后给出更扎实的判断。',
@@ -2259,7 +2269,7 @@ export class FastSlowAgent {
     for (const job of this.slowWork()) if (job.turn && shouldCancel(job)) job.turn.cancelled = true;
     this.muted = true;
     this.cancelSlow(reason, shouldCancel);
-    if (/withdrawn|held_back|stop_key/.test(reason)) this.deepThink?.cancel(reason);
+    if (/withdrawn|held_back|stop_key/.test(reason)) this.deepResearch.cancel(reason);
     if (this.turn) this.turn.done = true;
     this.sentenceAllowed = false;
     this.speaking = false;
@@ -3950,7 +3960,7 @@ export class FastSlowAgent {
     if (job.outcomeSent) return;
     job.outcomeSent = true;
     if (outcome === 'dropped') this.overflow.delete(job.answerId);
-    if (item.deep) this.settleDeep(item.deep, outcome, reason);
+    if (item.deep) this.deepResearch.settle(item.deep, outcome, reason);
     this.emit('slow.outcome', {
       answerId: job.answerId,
       outcome,
@@ -4036,158 +4046,11 @@ export class FastSlowAgent {
   // ---------- slow thinking (TKOS Chat), asked for explicitly ----------
   // Runs alongside the fast mouth and the slow brain; never blocks them. Not with outside people present, and at
   // most one at a time. When it is ready it goes the raised-hand way: said at a gap, else to the chat.
-  startDeep(turn, { sources, entries }) {
-    if (!this.deepThink || !deepAsk.test(turn.body)) return false;
-    if (!this.companyAvailable()) {
-      this.emit('deep.skipped', { answerId: turn.id, reason: 'company_closed' });
-      return false;
-    }
-    if (this.deepThink.busy()) {
-      this.emit('deep.skipped', { answerId: turn.id, reason: 'busy' });
-      return false;
-    }
-    const entry = {
-      answerId: turn.id,
-      question: turn.body,
-      startedAt: this.clock(),
-      finishedMs: null,
-      withinLimit: false,
-      outcome: null,
-    };
-    this.deepLog.push(entry);
-    if (this.deepLog.length > 50) this.deepLog.shift();
-    this.emit('deep.started', { answerId: turn.id });
-    const all = preferCaptions(entries);
-    const inputSources = structuredClone(sources);
-    const validateInput = async ({ signal } = {}) =>
-      this.canUseAnswer(turn, inputSources) &&
-      (!this.revalidateSources || (await this.revalidateSources(inputSources, { signal }))) &&
-      this.canUseAnswer(turn, inputSources);
-    this.deepThink
-      .run({
-        answerId: turn.id,
-        question: turn.body,
-        meeting: meetingInfoOf(this.briefing),
-        briefing: this.briefing,
-        brief: this.briefing,
-        sources: inputSources,
-        executionContext: { ...turn.preparedContext, turnId: turn.id },
-        validateInput,
-        onExecution: (record) => this.emit('model.execution', { answerId: turn.id, record }),
-        transcript: [this.earlierFor(all), recentTranscriptText(all, { chars: 60000 })].filter(Boolean).join('\n\n'),
-      })
-      .then(
-        (result) => this.deepReady(turn, entry, result),
-        (error) => this.deepFailed(turn, entry, error),
-      );
-    return true;
-  }
-  deepReady(turn, entry, result) {
-    const record = result.record;
-    entry.finishedMs = this.clock() - entry.startedAt;
-    entry.withinLimit = true;
-    entry.record = record;
-    this.emit('deep.finished', {
-      answerId: turn.id,
-      ms: entry.finishedMs,
-      runId: record.runId,
-      conversationId: record.conversationId,
-      timing: record.timing,
-    });
-    // The meeting is over: this version only logs it.
-    if (!this.running) return this.settleDeep(entry, 'meeting_ended', 'closed');
-    if (!this.canUseAnswer(turn)) return this.settleDeep(entry, 'cancelled', 'source_context_changed');
-    const job = { answerId: turn.id, question: turn.body, turn, questionEndedAt: turn.startedAt };
-    // Raised hand straight away: minutes have passed, the room has moved on.
-    const item = {
-      job,
-      speech: result.speech,
-      chat: result.chat || '',
-      topic: result.topic || '',
-      boards: result.boards || [],
-      maxChars: 200,
-      deep: entry,
-      readyAt: this.clock(),
-    };
-    if (!result.speech) {
-      this.settleDeep(entry, 'chat', 'nothing_to_say');
-      if (result.chat) this.toChat(job, result.chat, 'deep_written');
-      return;
-    }
-    if (this.latestAnswerId === turn.id) this.slowQueue.push(item);
-    else this.backlog.push(item);
-    this.raiseHand(item, 'deep_ready');
-    this.trySlow();
-  }
-  deepFailed(turn, entry, error) {
-    const record = error.record || {};
-    entry.finishedMs = this.clock() - entry.startedAt;
-    entry.record = record;
-    this.emit('deep.failed', {
-      answerId: turn.id,
-      code: error.code || 'DEEP_FAILED',
-      reason: error.reason || null,
-      runId: record.runId || null,
-      conversationId: record.conversationId || null,
-      timing: record.timing || null,
-    });
-    // Someone said stop, or the meeting ended: nothing more. A real failure is said in the chat, never silent.
-    if (error.code === 'DEEP_CANCELLED' || !this.running || !this.canUseAnswer(turn))
-      return this.settleDeep(entry, 'cancelled', error.reason || 'cancelled');
-    this.settleDeep(entry, 'failed', error.code || 'DEEP_FAILED');
-    const short = String(turn.body).slice(0, 30);
-    this.toChat(
-      { answerId: turn.id, question: turn.body },
-      error.code === 'DEEP_TIME_LIMIT'
-        ? '深入查「' + short + '」这次没在 5 分钟内查完，先以会上已经说的为准。'
-        : '深入查「' + short + '」这次没查成，先以会上已经说的为准。',
-      'deep_failed',
-    );
-  }
-  // Once per deep thought: its outcome (said, chat, failed, cancelled, never said) and the whole record for the trace.
-  settleDeep(entry, outcome, reason) {
-    if (entry.outcome) return;
-    entry.outcome = outcome;
-    this.emit('deep.outcome', {
-      answerId: entry.answerId,
-      outcome,
-      reason,
-      ms: entry.finishedMs,
-      record: entry.record || null,
-    });
-  }
-  // Up to two screens: the first as it starts speaking, the second about halfway through.
-  deepScreens(turn, boards) {
-    const show = (board) =>
-      this.onBoard({
-        phase: 'speaking',
-        label: '深入分析',
-        question: turn.question,
-        points: [],
-        rows: [],
-        columns: [],
-        data: [],
-        tasks: [],
-        more: 0,
-        panels: [],
-        title: '',
-        ...board,
-      });
-    show(boards[0]);
-    if (boards[1])
-      this.timers.setTimeout(
-        () => {
-          if (this.turn === turn && !turn.done) show(boards[1]);
-        },
-        Math.min(30000, Math.max(4000, turn.speech.length * 110)),
-      );
-  }
   deepReport() {
-    return { ...deepSummary(this.deepLog), limitMs: this.deepThink?.limitMs ?? null };
+    return this.deepResearch.report();
   }
   resetDeep() {
-    this.deepThink?.reset();
-    this.deepLog = [];
+    this.deepResearch.reset();
   }
   // Not said: one chat message with the judgement and the detail together.
   giveUp(item, reason) {
@@ -4300,13 +4163,13 @@ export class FastSlowAgent {
           return;
         }
         if (item.correction && job.turn) this.correctionOnScreen(job.turn, item.speech);
-        if (item.boards?.length) this.deepScreens(turn, item.boards);
+        if (item.boards?.length) this.deepResearch.showScreens(turn, item.boards);
         this.watchFirstAudio(turn);
         turn.preparedPending = this.playPreparedSpeech(turn);
         return;
       }
       if (item.correction && job.turn) this.correctionOnScreen(job.turn, item.speech);
-      if (item.boards?.length) this.deepScreens(turn, item.boards);
+      if (item.boards?.length) this.deepResearch.showScreens(turn, item.boards);
       // Live probe: a text query carrying the supplement is the only reliable way to speak
       // later in the same voice (ChatTTSText without a fresh query is silent).
       this.rt.textQuery(relay(text));
@@ -4542,7 +4405,7 @@ export class FastSlowAgent {
     this.turn?.preparedController?.abort();
     this.turn?.noticeController?.abort();
     this.cancelSlow('closing');
-    this.deepThink?.cancel('closing');
+    this.deepResearch.cancel('closing');
     this.closeWindow('closing');
     await this.player.abort().catch(() => {});
     await this.rt?.close();

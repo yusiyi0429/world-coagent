@@ -59,6 +59,14 @@ export function silenceNote(entries, { now = Date.now(), minGapMs = 120000, max 
       .join('；') + '。这几段会上说了什么你不知道，被问到时先如实说没听到。'
   );
 }
+// For the slow brain and the earlier summary: where Feishu's caption and the streaming text disagree on the same
+// stretch, the caption's words (later, but right about names; 10-26). Live decisions keep the streaming text.
+export const preferCaptions = (entries) =>
+  (entries || []).map((e) =>
+    e.payload?.calibration === 'conflict' && e.payload.nativeText
+      ? { ...e, payload: { ...e.payload, text: e.payload.nativeText } }
+      : e,
+  );
 export function recentTranscriptText(entries, { chars = 1400 } = {}) {
   const lines = [];
   let total = 0;
