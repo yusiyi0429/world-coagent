@@ -103,11 +103,20 @@ for (const error of directionErrors) {
   failed = true;
   console.error('Import against the package direction: ' + error);
 }
+const typedPackages = ['knowledge'];
+const untypedFiles = files
+  .map((file) => file.slice(root.length + 1))
+  .filter((path) => typedPackages.some((name) => path.startsWith('packages/' + name + '/src/')));
+for (const path of untypedFiles) {
+  failed = true;
+  console.error('JavaScript in a typed package, write it as .ts: ' + path);
+}
 console.log(
   JSON.stringify({
     syntaxChecked: files.length,
     importCycles: cycles.length,
     directionErrors: directionErrors.length,
+    untypedFiles: untypedFiles.length,
     failed,
   }),
 );
