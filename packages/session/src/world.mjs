@@ -151,6 +151,15 @@ export class WorldReader {
       '不含未读取的外部资料。按日期及原始会议来源核对归属；无法对应具体会议时，只作为相关历史记录。快照按as_of解释且未经确认。';
     return selected.map((source) => ({ ...source, coverageNote: coverage }));
   }
+  async namedInCompanyContext(question, signal) {
+    try {
+      const sources = await this.companySources(question, signal);
+      return sources.filter((source) => score(question, source.title || '') > 0);
+    } catch {
+      signal?.throwIfAborted();
+      return [];
+    }
+  }
   async search(question, { signal, period = requestedPeriod(question, { at: this.clock() }) } = {}) {
     if (
       this.includeContext &&
@@ -193,6 +202,11 @@ export class WorldReader {
       .map((item) => ({ item, score: score(question, item.title || '') }))
       .sort((a, b) => b.score - a.score);
     const company = catalog.find((i) => i.object_type === 'Company');
+    const namesCatalogObject = ranked.some((r) => r.score > 0 && r.item.object_id !== company?.object_id);
+    if (this.includeContext && !namesCatalogObject) {
+      const named = await this.namedInCompanyContext(question, signal);
+      if (named.length) return named;
+    }
     const selected = [
       ...(company ? [company] : []),
       ...ranked
