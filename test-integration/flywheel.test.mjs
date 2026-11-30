@@ -95,6 +95,12 @@ test('a meeting statement about a granted Task returns to world and answers a la
   const title = (await getObject(read, taskId)).business.title;
 
   const run = String(Date.now());
+  const latestEventMs = Math.max(
+    0,
+    ...((await getObjectEvents(read, taskId)).events ?? []).map((event) => Date.parse(event.occurred_at) || 0),
+  );
+  const settleMs = latestEventMs + 1500 - Date.now();
+  if (settleMs > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
   const now = Date.now();
   const statement = title + '已经完成第一轮联调，记录号' + run + '。';
   const turn = {
