@@ -2,7 +2,7 @@ import { abortable } from '@nexus/session/abortable.mjs';
 import { digest } from './queue.mjs';
 import { validateSources } from './contracts.mjs';
 import { assertOfficialMinutesCoverage, generateMinutesDraft, renderMinutesDraftXml } from './minutes-draft.mjs';
-import { normalizeWorldCandidates } from './world-candidates.mjs';
+import { normalizeWorldCandidates } from '@nexus/claims/world-candidates.ts';
 const safeCode = (e) =>
   typeof e?.code === 'string' && /^[A-Z0-9_:-]{1,100}$/.test(e.code) ? e.code : 'ADAPTER_FAILED';
 const permission = (code) => /PERMISSION|SCOPE|AUTH_REQUIRED/.test(code);

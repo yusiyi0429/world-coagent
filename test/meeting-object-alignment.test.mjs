@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createMeetingObjectReader } from '../after-meeting/object-association.mjs';
 import { generateMinutesDraft } from '../after-meeting/minutes-draft.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
-import { normalizeWorldCandidates } from '../after-meeting/world-candidates.mjs';
+import { normalizeWorldCandidates } from '@nexus/claims/world-candidates.ts';
 
 const ids = {
   payments: '40000000-0000-4000-8000-000000000001',

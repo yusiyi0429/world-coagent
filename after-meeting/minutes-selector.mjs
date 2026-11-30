@@ -1,6 +1,6 @@
 import { reviewSummaries } from './minutes-semantic-review.mjs';
 import { randomUUID } from 'node:crypto';
-import { worldCandidateContract } from './world-candidates.mjs';
+import { worldCandidateContract } from '@nexus/claims/world-candidates.ts';
 import { digest } from './queue.mjs';
 import { sourceUploadFingerprint } from './official-minutes.mjs';
 const fail = (code) => Object.assign(Error(code), { code });
