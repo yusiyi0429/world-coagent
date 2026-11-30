@@ -7,6 +7,7 @@ import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { createAfterMeetingRuntime } from '../after-meeting/runtime-bridge.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
 
 const ids = {
   scope: '40000000-0000-4000-8000-012345678901',
@@ -146,58 +147,60 @@ async function fixture(run, { loseCorrectionOnce = false } = {}) {
       tokenFile,
       binding,
       sourceId: 'doc-one',
-      origin: 'https://world.test',
-      transport: async (url, options) => {
-        const path = new URL(url).pathname;
-        if (path.endsWith('/connection')) return Response.json(connection);
-        if (path.endsWith('/result')) {
-          const id = path.split('/').at(-2),
-            record = imports.get(id);
-          assert.ok(record);
-          return Response.json({
-            import: record.row,
-            source_authorization_current: true,
-            source_record: {
-              event: {
-                event_id: 'event-' + record.row.source_version,
-                corrected_by: record.correctedBy || [],
-                withdrawn_by: [],
+      client: createWorldClient({
+        origin: 'https://world.test',
+        transport: async (url, options) => {
+          const path = new URL(url).pathname;
+          if (path.endsWith('/connection')) return Response.json(connection);
+          if (path.endsWith('/result')) {
+            const id = path.split('/').at(-2),
+              record = imports.get(id);
+            assert.ok(record);
+            return Response.json({
+              import: record.row,
+              source_authorization_current: true,
+              source_record: {
+                event: {
+                  event_id: 'event-' + record.row.source_version,
+                  corrected_by: record.correctedBy || [],
+                  withdrawn_by: [],
+                },
               },
-            },
-            task_verification: { recorded: true, readback: 'verified' },
-          });
-        }
-        const body = JSON.parse(options.body),
-          item = body.increment.items[0];
-        posts.push({ path, body });
-        const existing = [...imports.values()].find(
-          (record) => record.row.source_item_id === item.item_id && record.row.source_version === item.item_version,
-        );
-        if (existing) return Response.json({ imports: [existing.row] });
-        const id = '40000000-0000-4000-8000-' + String(imports.size + 10).padStart(12, '0');
-        if (path.endsWith('/correct')) {
-          const original = imports.get(path.split('/').at(-2));
-          assert.ok(original);
-          assert.equal(original.row.source_item_id, item.item_id);
-          assert.equal(body.expected_version, original.row.version);
-          original.correctedBy = ['event-' + item.item_version];
-        }
-        const row = {
-          import_id: id,
-          binding,
-          source_item_id: item.item_id,
-          source_version: item.item_version,
-          version: 8,
-          status: 'completed',
-          result: { readback: 'verified' },
-        };
-        imports.set(id, { row });
-        if (path.endsWith('/correct') && loseCorrectionOnce) {
-          loseCorrectionOnce = false;
-          throw TypeError('Synthetic correction response loss after commit');
-        }
-        return Response.json({ imports: [row] });
-      },
+              task_verification: { recorded: true, readback: 'verified' },
+            });
+          }
+          const body = JSON.parse(options.body),
+            item = body.increment.items[0];
+          posts.push({ path, body });
+          const existing = [...imports.values()].find(
+            (record) => record.row.source_item_id === item.item_id && record.row.source_version === item.item_version,
+          );
+          if (existing) return Response.json({ imports: [existing.row] });
+          const id = '40000000-0000-4000-8000-' + String(imports.size + 10).padStart(12, '0');
+          if (path.endsWith('/correct')) {
+            const original = imports.get(path.split('/').at(-2));
+            assert.ok(original);
+            assert.equal(original.row.source_item_id, item.item_id);
+            assert.equal(body.expected_version, original.row.version);
+            original.correctedBy = ['event-' + item.item_version];
+          }
+          const row = {
+            import_id: id,
+            binding,
+            source_item_id: item.item_id,
+            source_version: item.item_version,
+            version: 8,
+            status: 'completed',
+            result: { readback: 'verified' },
+          };
+          imports.set(id, { row });
+          if (path.endsWith('/correct') && loseCorrectionOnce) {
+            loseCorrectionOnce = false;
+            throw TypeError('Synthetic correction response loss after commit');
+          }
+          return Response.json({ imports: [row] });
+        },
+      }),
     });
     const sourceAdapter = {
       getMeeting: async () => meeting,

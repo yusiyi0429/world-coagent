@@ -8,7 +8,7 @@
 
 责任指派和正式完成使用有限 `SourceItem.operation`，只能是 decision 候选；受让人必须来自实际读取的人主体，未知不造 UUID。正式依赖只提交实际读到的 Task ref 新增项，由服务端合成保留原关系；实际读取的日期字段仅采用原话明确出现的 ISO 日期。它们都不由服务直接办理本人动作。
 
-`world-source-return.mjs` 只调用 `/v1/world-service/sources`：先核 connection 的真实绑定和来源选择，将准确请求、scope/actor、原选择基线头保存到既有 effects，再提交并独立读回。未知响应重用原请求；已知 import 先查原结果，未执行阶段沿原版本恢复。更正只走原 import 的 `/correct`，保留原 conclusion ID 和准确更正依据。不使用个人、天枢或 Chat 凭据，不调用通用业务动作。
+`world-source-return.mjs` 经 `@nexus/world` 只调用 `/v1/world-service/sources`：先核 connection 的真实绑定和来源选择，将准确请求、scope/actor、原选择基线头保存到既有 effects，再提交并独立读回。未知响应重用原请求；已知 import 先查原结果，未执行阶段沿原版本恢复。更正只走原 import 的 `/correct`，保留原 conclusion ID 和准确更正依据。不使用个人、天枢或 Chat 凭据，不调用通用业务动作。
 
 本人办理后，独立读取 `decision_verification` 的公共业务回执和当前业务状态；不会读取个人确认正文或私有事项。已写入但仍待治理确认时显示 `needs_governance`，不重复要求原决定；已提交但读回不明时只核原回执。这里的 `completed` 只表示该来源提案已有核实结果，Task/Mission 是否正式完成仍以返回的实际业务状态为准，后续变化与来源失效也保留显示。
 

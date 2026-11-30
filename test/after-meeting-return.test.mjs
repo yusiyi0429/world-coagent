@@ -7,6 +7,7 @@ import { AfterMeetingQueue, digest } from '../after-meeting/queue.mjs';
 import { createAfterMeetingRuntime } from '../after-meeting/runtime-bridge.mjs';
 import { reviewSummaries } from '../after-meeting/minutes-semantic-review.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
 import { runStandaloneCli } from '../after-meeting/standalone-worker.mjs';
 
 const ids = {
@@ -159,44 +160,46 @@ async function scenario(
       tokenFile,
       binding,
       sourceId: 'doc-one',
-      origin: 'https://world.test',
-      transport: async (url, options) => {
-        const path = new URL(url).pathname;
-        assert.ok(path.startsWith('/v1/world-service/sources/'));
-        if (path.endsWith('/connection')) return Response.json(meta);
-        if (path.endsWith('/result'))
-          return Response.json({
-            import: record,
-            source_authorization_current: true,
-            decision_verification: decision,
-            task_verification: needsPerson ? null : { recorded: true, readback: 'verified' },
-          });
-        posts++;
-        assert.equal(options.headers['If-World-Source-Selection'], ids.selection + '@1');
-        const body = JSON.parse(options.body);
-        assert.equal(body.increment.items.length, 1);
-        assert.equal('turns' in body.increment, false);
-        assert.equal(body.increment.items[0].occurred_at, turn.at);
-        assert.equal(body.increment.items[0].quote, quote);
-        if (operation) assert.deepEqual(body.increment.items[0].operation, operation);
-        if (!record) {
-          effects++;
-          record = {
-            import_id: ids.import,
-            binding,
-            source_item_id: body.increment.items[0].item_id,
-            source_version: 'v1',
-            version: 7,
-            status: needsPerson ? 'task_prepared' : 'completed',
-            result: { readback: needsPerson ? 'not_executed' : 'verified' },
-          };
-        }
-        if (unknownOnce) {
-          unknownOnce = false;
-          throw TypeError('Synthetic response loss after commit');
-        }
-        return Response.json({ imports: [record] });
-      },
+      client: createWorldClient({
+        origin: 'https://world.test',
+        transport: async (url, options) => {
+          const path = new URL(url).pathname;
+          assert.ok(path.startsWith('/v1/world-service/sources/'));
+          if (path.endsWith('/connection')) return Response.json(meta);
+          if (path.endsWith('/result'))
+            return Response.json({
+              import: record,
+              source_authorization_current: true,
+              decision_verification: decision,
+              task_verification: needsPerson ? null : { recorded: true, readback: 'verified' },
+            });
+          posts++;
+          assert.equal(options.headers['If-World-Source-Selection'], ids.selection + '@1');
+          const body = JSON.parse(options.body);
+          assert.equal(body.increment.items.length, 1);
+          assert.equal('turns' in body.increment, false);
+          assert.equal(body.increment.items[0].occurred_at, turn.at);
+          assert.equal(body.increment.items[0].quote, quote);
+          if (operation) assert.deepEqual(body.increment.items[0].operation, operation);
+          if (!record) {
+            effects++;
+            record = {
+              import_id: ids.import,
+              binding,
+              source_item_id: body.increment.items[0].item_id,
+              source_version: 'v1',
+              version: 7,
+              status: needsPerson ? 'task_prepared' : 'completed',
+              result: { readback: needsPerson ? 'not_executed' : 'verified' },
+            };
+          }
+          if (unknownOnce) {
+            unknownOnce = false;
+            throw TypeError('Synthetic response loss after commit');
+          }
+          return Response.json({ imports: [record] });
+        },
+      }),
     });
     const runtime = createAfterMeetingRuntime({
       queue,

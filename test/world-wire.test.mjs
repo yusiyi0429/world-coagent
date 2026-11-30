@@ -22,7 +22,13 @@ const binding = { scope_id: ids.scope, principal_id: ids.person };
 const readClient = (transport) => createWorldClient({ token: 'read-secret', origin, transport });
 const reader = (transport) => new WorldReader({ client: readClient(transport) });
 const writer = ({ queue, tokenFile }, transport) =>
-  createWorldSourceReturn({ queue, tokenFile, binding, sourceId: 'doc-one', origin, transport });
+  createWorldSourceReturn({
+    queue,
+    tokenFile,
+    binding,
+    sourceId: 'doc-one',
+    client: createWorldClient({ origin, transport }),
+  });
 
 function recorder(reply) {
   const calls = [];
@@ -214,4 +220,13 @@ test('world source return failures keep their codes', async () =>
       }),
       { status: 'needs_reconciliation', code: 'WORLD_RETURN_RESPONSE_UNKNOWN' },
     );
+  }));
+
+test('an empty source token file blocks the return without a request', async () =>
+  sourceFixture(async (context) => {
+    await writeFile(context.tokenFile, '\n');
+    const submitted = await writer(context, async () => assert.fail('no request without a token')).submit(
+      increment('v1'),
+    );
+    assert.equal(submitted.status, 'blocked');
   }));

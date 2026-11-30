@@ -388,7 +388,7 @@ export async function runStandaloneCli(args = process.argv.slice(2)) {
           tokenFile: returnConfig.token_file,
           binding: returnConfig.binding,
           sourceId: returnConfig.source_id,
-          origin: worldUrl,
+          client: createWorldClient({ origin: worldUrl }),
         })
       : null;
     let worker;

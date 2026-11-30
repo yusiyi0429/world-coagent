@@ -1,4 +1,14 @@
 import { readFile } from 'node:fs/promises';
+import { createWorldClient } from '@nexus/world/client.ts';
+import {
+  getImportResult,
+  getSourceConnection,
+  importPath,
+  postImport,
+  retryImport,
+  SELECTION_HEADER,
+  selectionOf,
+} from '@nexus/world/sources.ts';
 import { digest } from './queue.mjs';
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu;
@@ -14,9 +24,9 @@ const keyFor = (body, corrects) =>
   ]);
 
 // Reuses the after-meeting queue's durable effects. No general action or personal credential path.
-export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, origin, transport = fetch } = {}) {
+export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, client } = {}) {
   if (
-    !origin ||
+    !client?.origin ||
     !queue?.reserveEffect ||
     !queue?.settleEffect ||
     !queue?.effect ||
@@ -27,40 +37,9 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
   )
     throw fail('WORLD_RETURN_CONFIG_INVALID');
   binding = structuredClone(binding);
-  const base = origin + '/v1/world-service/sources';
-  async function request(token, path, { body, signal, selection } = {}) {
-    let response;
-    try {
-      response = await transport(base + path, {
-        method: body ? 'POST' : 'GET',
-        redirect: 'error',
-        signal: AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]),
-        headers: {
-          Authorization: 'Bearer ' + token,
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
-          ...(selection ? { 'If-World-Source-Selection': selection } : {}),
-        },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-    } catch {
-      throw fail('WORLD_RETURN_RESPONSE_UNKNOWN');
-    }
-    if (!response.ok) {
-      let code;
-      try {
-        code = (await response.json()).error?.code;
-      } catch {}
-      throw fail(/^[A-Z0-9_]{1,100}$/u.test(code || '') ? code : 'WORLD_RETURN_HTTP_FAILED', response.status);
-    }
-    try {
-      return await response.json();
-    } catch {
-      throw fail('WORLD_RETURN_RESPONSE_INVALID');
-    }
-  }
   async function connect(signal) {
-    const token = (await readFile(tokenFile, 'utf8')).trim(),
-      meta = await request(token, '/connection', { signal });
+    const session = createWorldClient({ ...client, token: (await readFile(tokenFile, 'utf8')).trim() }),
+      meta = await getSourceConnection(session, signal);
     if (
       meta.binding?.scope_id !== binding.scope_id ||
       meta.binding?.principal_id !== binding.principal_id ||
@@ -69,7 +48,7 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
       !meta.selection?.choice
     )
       throw fail('WORLD_RETURN_BINDING_MISMATCH');
-    return { token, meta };
+    return { session, meta };
   }
   function checkImport(row, intent) {
     const item = intent.request.increment.items[0];
@@ -103,8 +82,8 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
     if (row.status === 'blocked') return row.retryable ? 'needs_reconciliation' : 'blocked';
     return 'needs_reconciliation';
   }
-  async function observe(token, held, { signal } = {}) {
-    const proof = await request(token, '/imports/' + held.remoteId + '/result', { signal });
+  async function observe(session, held, { signal } = {}) {
+    const proof = await getImportResult(session, held.remoteId, signal);
     checkImport(proof.import, held.intent);
     const status = outcome(proof),
       receipt = { ...held, status, result: proof };
@@ -126,8 +105,8 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
             (status === 'recorded_workflow_pending' ? { role: 'maintainer', notified: false } : null),
     };
   }
-  async function resume(token, meta, held, { signal } = {}) {
-    const observed = await observe(token, held, { signal }),
+  async function resume(session, meta, held, { signal } = {}) {
+    const observed = await observe(session, held, { signal }),
       proof = observed.result;
     if (
       observed.status !== 'needs_reconciliation' ||
@@ -143,23 +122,27 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
     if (
       !meta.write_available ||
       !proof.source_authorization_current ||
-      held.intent.headers['If-World-Source-Selection'] !== meta.grant.selection_id + '@' + meta.grant.selection_version
+      held.intent.headers[SELECTION_HEADER] !== selectionOf(meta.grant)
     )
       throw fail('WORLD_RETURN_AUTHORIZATION_CHANGED', 403);
-    const retry = { path: '/imports/' + held.remoteId + '/retry', body: { expected_version: row.version } };
+    const retry = { import_id: held.remoteId, expected_version: row.version };
     held = { ...held, retry };
     queue.settleEffect(held.key, held.requestHash, 'uncertain', held);
-    await request(token, retry.path, {
-      body: retry.body,
+    await retryImport(session, {
+      importId: retry.import_id,
+      expectedVersion: retry.expected_version,
+      selection: held.intent.headers[SELECTION_HEADER],
       signal,
-      selection: held.intent.headers['If-World-Source-Selection'],
     });
-    return observe(token, held, { signal });
+    return observe(session, held, { signal });
   }
   function diagnostic(error) {
     const code = /^[A-Z0-9_]{1,100}$/u.test(error?.code || '') ? error.code : 'WORLD_RETURN_FAILED';
     const status =
-      error.status === 401 || error.status === 403 || code === 'WORLD_RETURN_BINDING_MISMATCH'
+      error.status === 401 ||
+      error.status === 403 ||
+      code === 'WORLD_RETURN_BINDING_MISMATCH' ||
+      code === 'WORLD_CREDENTIAL_MISSING'
         ? 'blocked'
         : error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)
           ? 'needs_review'
@@ -179,17 +162,14 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
       (corrects && !uuid.test(corrects))
     )
       throw fail('WORLD_RETURN_REQUEST_INVALID');
-    const path = corrects ? '/imports/' + corrects + '/correct' : '/imports',
+    const path = importPath(corrects),
       key = keyFor(body, corrects);
     let credentials,
       headers = queue.effect(key)?.receipt?.intent?.headers;
     if (!headers) {
       try {
         credentials = await connect(signal);
-        headers = {
-          'If-World-Source-Selection':
-            credentials.meta.grant.selection_id + '@' + credentials.meta.grant.selection_version,
-        };
+        headers = { [SELECTION_HEADER]: selectionOf(credentials.meta.grant) };
       } catch (error) {
         return { ...diagnostic(error), key, importId: null };
       }
@@ -200,24 +180,28 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
     // The exact command, company/person binding and selection baseline are durable before POST.
     queue.settleEffect(key, reservation.request_hash, 'uncertain', held);
     try {
-      const { token, meta } = credentials || (await connect(signal));
-      if (held.remoteId) return await resume(token, meta, held, { signal });
+      const { session, meta } = credentials || (await connect(signal));
+      if (held.remoteId) return await resume(session, meta, held, { signal });
       if (
         !meta.write_available ||
         meta.selection.choice.source?.source_id !== sourceId ||
         meta.grant.selection_version !== held.intent.request.selection_version
       )
         throw fail('WORLD_RETURN_AUTHORIZATION_CHANGED', 403);
-      const selection = meta.grant.selection_id + '@' + meta.grant.selection_version;
-      if (held.intent.headers['If-World-Source-Selection'] !== selection)
-        throw fail('WORLD_RETURN_SELECTION_CHANGED', 409);
-      const response = await request(token, held.intent.path, { body: held.intent.request, signal, selection });
+      const selection = selectionOf(meta.grant);
+      if (held.intent.headers[SELECTION_HEADER] !== selection) throw fail('WORLD_RETURN_SELECTION_CHANGED', 409);
+      const response = await postImport(session, {
+        path: held.intent.path,
+        body: held.intent.request,
+        selection,
+        signal,
+      });
       if (!Array.isArray(response.imports) || response.imports.length !== 1)
         throw fail('WORLD_RETURN_RESPONSE_INVALID');
       const imported = checkImport(response.imports[0], held.intent);
       held = { ...held, remoteId: imported.import_id, status: 'received', submission: response };
       queue.settleEffect(key, reservation.request_hash, 'uncertain', held);
-      return await observe(token, held, { signal });
+      return await observe(session, held, { signal });
     } catch (error) {
       const { code, status, handler } = diagnostic(error);
       queue.settleEffect(key, reservation.request_hash, 'uncertain', {
@@ -240,8 +224,8 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
       )
         throw fail('WORLD_RETURN_IMPORT_MISMATCH');
       try {
-        const { token } = await connect(signal);
-        return await observe(token, held, { signal });
+        const { session } = await connect(signal);
+        return await observe(session, held, { signal });
       } catch (error) {
         return { ...diagnostic(error), key, importId: held.remoteId };
       }
@@ -252,8 +236,8 @@ export function createWorldSourceReturn({ queue, tokenFile, binding, sourceId, o
     },
     async readResult(importId, { signal } = {}) {
       if (!uuid.test(importId || '')) throw fail('WORLD_RETURN_IMPORT_MISMATCH');
-      const { token } = await connect(signal),
-        proof = await request(token, '/imports/' + importId + '/result', { signal });
+      const { session } = await connect(signal),
+        proof = await getImportResult(session, importId, signal);
       if (
         proof.import?.import_id !== importId ||
         proof.import.binding?.scope_id !== binding.scope_id ||

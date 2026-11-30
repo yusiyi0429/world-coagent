@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AfterMeetingQueue } from '../after-meeting/queue.mjs';
 import { createWorldSourceReturn } from '../after-meeting/world-source-return.mjs';
+import { createWorldClient } from '../packages/world/src/client.ts';
 import { normalizeWorldCandidates } from '../after-meeting/world-candidates.mjs';
 import { returnReadyFacts } from '../after-meeting/world-return-runtime.mjs';
 
@@ -87,8 +88,7 @@ async function fixture(run) {
         tokenFile,
         binding,
         sourceId: 'doc-one',
-        origin: 'https://world.test',
-        transport,
+        client: createWorldClient({ origin: 'https://world.test', transport }),
       }),
     restart() {
       queue.close();
