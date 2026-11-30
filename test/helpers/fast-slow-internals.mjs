@@ -88,11 +88,11 @@ export function startVisual(agent, turn, visualGen) {
 }
 
 export function rememberHeard(agent, heard) {
-  agent.lastHeard = heard;
+  agent.played.lastHeard = heard;
 }
 
 export function recentHeard(agent) {
-  return agent.recentHeard();
+  return agent.played.recentHeard();
 }
 
 export function updateEarlierSummary(agent, entries) {

@@ -12,7 +12,7 @@ import {
 } from './briefing.mjs';
 import { briefAgeSec, briefSource } from './standing-brief.mjs';
 import { ClientEvent } from './realtime-dialog.mjs';
-import { BargeInDetector, fillerOnly, heardText, spokenChars } from './barge-in.mjs';
+import { BargeInDetector, fillerOnly, spokenChars } from './barge-in.mjs';
 import { correctTerms } from './glossary.mjs';
 import { personaPrompt } from './persona.mjs';
 import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
@@ -51,7 +51,6 @@ export const defaultWakeNames = [
   '耐克斯',
 ];
 const pauseSpeechOnly = /^(?:先别说|先不说|先不讲|别说了|停|停一下|停下|先停|可以了|好了好了?|stop)(?:吧|啊|哈)?$/iu;
-const deliveryHistoryLimit = 600;
 const resumePreviousOnly = /^(?:请)?(?:你|您)?(?:继续|接着)(?:说|讲|回答)?(?:吧|啊|一下)?$/u;
 // A whole question that only withdraws ("算了", "不用了") is a stop, not a question.
 // The room asks Nexus to hold back what it was about to add (replay C10).
@@ -168,7 +167,6 @@ const bigramOverlap = (a, b) => {
 };
 export const relay = (text) => '请逐字说出下面这段话，不加开场白、不加结尾、不改写：' + text;
 // Heard text of an interrupted answer stays relevant for a follow-up this long.
-const heardTtlMs = 120000;
 const rms = (pcm) => {
   let sum = 0;
   const n = Math.floor(pcm.length / 2);
@@ -231,6 +229,7 @@ import { DeepResearch } from './dialogue/deep-research.ts';
 import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
 import { SlowQueue } from './dialogue/slow-queue.ts';
 import { Interruption } from './dialogue/interruption.ts';
+import { PlayedRecord } from './dialogue/played-record.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -471,8 +470,16 @@ export class FastSlowAgent {
       ducks: 0,
       bargeIns: 0,
     };
-    this.lastHeard = null;
-    this.deliveryHistory = [];
+    this.played = new PlayedRecord({
+      clock: () => this.clock(),
+      emit: (type, payload) => this.emit(type, payload),
+      canUseAnswer: (turn, sources) => this.canUseAnswer(turn, sources),
+      playedSamples: (turn) => this.playedSamples(turn),
+      sampleRate: () => this.player.rate,
+      replyText: (replyId) => this.replies.get(replyId),
+      audioStats: (turn) => this.audioStats(turn),
+      countAnswer: () => this.metrics.answers++,
+    });
     // Standing brief (company ontology digest) and question-end → first-audio times of real answers.
     this.standingBrief = null;
     this.firstAnswerMs = [];
@@ -766,7 +773,7 @@ export class FastSlowAgent {
     const origin = turn?.item?.job.turn ?? turn;
     const question = origin?.body ?? turn?.question;
     if (active && question && this.canUseAnswer(origin, turn?.item?.job.inputSources)) {
-      this.lastPaused = { question, origin, sources: turn?.item?.job.inputSources, at: this.clock() };
+      this.played.notePause(question, origin, turn?.item?.job.inputSources);
     }
     this.discardCapture(reason);
     this.timers.clearTimeout(this.firstAudioTimer);
@@ -774,7 +781,7 @@ export class FastSlowAgent {
     if (turn) {
       turn.voicePaused = true;
       if (turn.item?.job.turn) turn.item.job.turn.voicePaused = true;
-      if (this.speaking) this.recordHeard(turn, reason);
+      if (this.speaking) this.played.recordHeard(turn, reason);
       turn.preparedController?.abort();
       turn.noticeController?.abort();
       turn.receiptController?.abort();
@@ -993,7 +1000,7 @@ export class FastSlowAgent {
   supersede(reason) {
     this.dropGuardAudio();
     const turn = this.turn;
-    if (this.speaking) this.recordHeard(turn, reason);
+    if (this.speaking) this.played.recordHeard(turn, reason);
     if (turn) {
       turn.preparedController?.abort();
       turn.noticeController?.abort();
@@ -1173,18 +1180,7 @@ export class FastSlowAgent {
       return;
     }
     if (this.turn?.readiness?.action === 'pending') this.turn.readinessController?.abort();
-    const paused = this.lastPaused;
-    const resumablePause =
-      paused && this.clock() - paused.at <= heardTtlMs && this.canUseAnswer(paused.origin, paused.sources);
-    const interrupted = resumePreviousOnly.test(control)
-      ? resumablePause
-        ? { question: paused.question }
-        : this.recentHeard()
-      : null;
-    if (interrupted && resumablePause) {
-      if (this.lastHeard?.origin !== paused.origin) this.lastHeard = null;
-      this.lastPaused = null;
-    }
+    const interrupted = resumePreviousOnly.test(control) ? this.played.takeResumable() : null;
     const body = interrupted?.question ? '请接着回答上一题：' + interrupted.question : spokenQuestion;
     const questionPeriod = requestedPeriod(body, { at: asrEndedAt });
     const historicalPeriod = questionPeriod !== beijingPeriod(asrEndedAt);
@@ -1380,7 +1376,7 @@ export class FastSlowAgent {
     const before = this.beforeCall(entries);
     turn.beforeCall = before;
     if (before) directives.push({ title: '【叫你之前刚说的】', content: before });
-    const deliveryHistory = this.recentDeliveryHistory(turn.id);
+    const deliveryHistory = this.played.deliveryHistory(turn.id);
     if (deliveryHistory)
       directives.push({
         title: '【本场已播出的问答】',
@@ -1415,7 +1411,7 @@ export class FastSlowAgent {
             anticipated: historicalPeriod ? [] : this.anticipated,
             companyAvailable,
             meetingDocuments: this.meetingDocuments(),
-            lastHeard: this.recentHeard(),
+            lastHeard: this.played.recentHeard(),
             silence: silenceNote(entries, { now: this.clock() }),
             standingBrief: historicalPeriod ? null : this.standingBrief,
             now: this.clock(),
@@ -2154,7 +2150,7 @@ export class FastSlowAgent {
           this.releaseDeferred(turn);
           return this.slowQueue.trySpeak();
         }
-        if (turn.kind === 'answer' || (turn.kind === 'slow' && !turn.filler)) this.rememberDelivery(turn);
+        if (turn.kind === 'answer' || (turn.kind === 'slow' && !turn.filler)) this.played.rememberDelivery(turn);
         if (turn.kind === 'answer') {
           this.metrics.answers++;
           this.factCorrection.checkSpokenAnswer(turn);
@@ -2280,7 +2276,7 @@ export class FastSlowAgent {
     if (!answerId || this.latestAnswerId === answerId) this.latestAnswerId = null;
     if (answerId) this.overflow.delete(answerId);
     else this.overflow.clear();
-    if (this.speaking) this.recordHeard(this.turn, reason);
+    if (this.speaking) this.played.recordHeard(this.turn, reason);
     this.emit('answer.stopped', { answerId: this.turn?.id || null, reason });
     // Checks can finish after the stop, outside slowJobs. They must not reopen
     // a withdrawn answer (or its already playing supplement).
@@ -2418,7 +2414,7 @@ export class FastSlowAgent {
   yieldFloor(reason) {
     const turn = this.turn;
     this.metrics.bargeIns++;
-    this.recordHeard(turn, reason);
+    this.played.recordHeard(turn, reason);
     turn.done = true;
     turn.superseded = true;
     this.interruption.dropDuck();
@@ -2436,72 +2432,6 @@ export class FastSlowAgent {
   playedSamples(turn) {
     return (turn.playedBefore || 0) + (this.player.playedSamples?.() ?? 0);
   }
-  // What the listeners actually heard of an answer cut short, by played audio samples.
-  recordHeard(turn, reason) {
-    if (!turn || turn.kind === 'wake' || !turn.firstAudioAt || turn.heardRecorded) return null;
-    turn.heardRecorded = true;
-    if (turn.item?.notice) {
-      this.emit('notice.outcome', { reason: turn.item.notice.reason, outcome: 'interrupted', stopReason: reason });
-      return null;
-    }
-    const segments = (turn.segments || []).map((s) => ({ ...s, text: s.text || this.replies.get(s.replyId) || '' }));
-    const played = this.playedSamples(turn),
-      planned = segments.map((s) => s.text).join('') || turn.spoken;
-    const { text, complete } = heardText(segments, played);
-    turn.heard = text;
-    const info = {
-      answerId: turn.kind === 'slow' ? turn.parentId : turn.id,
-      kind: turn.kind,
-      reason,
-      heard: text,
-      planned,
-      complete,
-      playedMs: Math.round((played * 1000) / (this.player.rate || 24000)),
-    };
-    this.emit('answer.interrupted', info);
-    const origin = turn.item?.job.turn ?? turn;
-    const inputSources = turn.item?.job.inputSources ?? origin.deliverySources ?? origin.sources ?? [];
-    if (text && this.canUseAnswer(origin, inputSources))
-      this.emit('answer.delivered', {
-        answerId: info.answerId,
-        channel: 'audio',
-        status: complete ? 'spoken' : 'partially_spoken',
-        text,
-        inputScope: origin.preparedContext,
-        inputSources: sourceReferences(inputSources),
-      });
-    this.lastHeard = { ...info, question: turn.kind === 'slow' ? turn.question : turn.body, at: this.clock(), origin };
-    if (!text) return info;
-    if (turn.kind === 'answer') {
-      this.metrics.answers++;
-      this.emit('answer.generated', {
-        answerId: turn.id,
-        text,
-        fullText: planned,
-        interrupted: true,
-        reason,
-        question: turn.body,
-        companySources: (turn.sources || []).map((s) => ({ id: s.id, title: s.title })),
-        metrics: turn.timing,
-        path: 'fast',
-      });
-    } else if (turn.kind === 'slow' && !turn.filler)
-      this.emit('answer.supplement_spoken', {
-        answerId: turn.parentId,
-        text,
-        fullText: planned,
-        interrupted: true,
-        reason,
-      });
-    return info;
-  }
-  // The last interrupted answer, while a follow-up can still refer to it.
-  recentHeard() {
-    const h = this.lastHeard;
-    return h && !h.complete && this.clock() - h.at <= heardTtlMs && this.canUseAnswer(h.origin)
-      ? { question: h.question, heard: h.heard }
-      : null;
-  }
   canUseAnswer(turn, sources = turn?.deliverySources ?? turn?.sources ?? []) {
     if (!turn) return true;
     if (turn.cancelled || (turn.contextGeneration != null && turn.contextGeneration !== this.contextGeneration))
@@ -2511,47 +2441,6 @@ export class FastSlowAgent {
     } catch {
       return false;
     }
-  }
-  rememberDelivery(turn) {
-    const stats = this.audioStats(turn);
-    const job = turn.item?.job;
-    const origin = job?.turn ?? turn;
-    const sources = job?.inputSources ?? origin.deliverySources ?? origin.sources ?? [];
-    if (
-      !turn.spoken ||
-      !turn.firstAudioAt ||
-      !stats.writtenBytes ||
-      stats.writeErrors ||
-      stats.unexpectedDroppedBytes ||
-      turn.playedBefore * 2 < stats.writtenBytes ||
-      turn.playbackFailed ||
-      !this.canUseAnswer(origin, sources)
-    )
-      return;
-    this.emit('answer.delivered', {
-      answerId: turn.parentId ?? turn.id,
-      channel: 'audio',
-      status: 'spoken',
-      text: turn.spoken,
-      inputScope: origin.preparedContext,
-      inputSources: sourceReferences(sources),
-    });
-    this.deliveryHistory.push({
-      answerId: turn.parentId ?? turn.id,
-      question: String(turn.question ?? turn.body ?? '').slice(0, 100),
-      text: turn.spoken.slice(0, 220),
-      scope: origin.preparedContext,
-      sources,
-    });
-    if (this.deliveryHistory.length > 4) this.deliveryHistory.shift();
-  }
-  recentDeliveryHistory(answerId) {
-    return this.deliveryHistory
-      .filter((row) => row.answerId !== answerId && this.canUseAnswer({ preparedContext: row.scope }, row.sources))
-      .map((row) => '问：' + row.question + '\n已播：' + row.text)
-      .slice(-2)
-      .join('\n')
-      .slice(-deliveryHistoryLimit);
   }
   resetConversation() {
     this.realtimePreparation?.abort();
@@ -2564,10 +2453,8 @@ export class FastSlowAgent {
       Promise.resolve()
         .then(() => previous.close?.())
         .catch(() => {});
-    this.lastPaused = null;
     this.resetEarlier();
-    this.lastHeard = null;
-    this.deliveryHistory = [];
+    this.played.reset();
     this.latestAnswerId = null;
     this.ring = [];
     this.lastSentAt = -Infinity;
@@ -2576,18 +2463,6 @@ export class FastSlowAgent {
     this.floorTakenAt = -Infinity;
     this.lastStopStart = undefined;
   }
-  heardNote() {
-    const h = this.recentHeard();
-    if (!h) return '';
-    return (
-      '上一轮回答「' +
-      String(h.question).slice(0, 40) +
-      '」时被打断，播放器估计已播：' +
-      (h.heard ? '「' + h.heard.slice(0, 300) + '」' : '（几乎没听到）') +
-      '。以已确认内容承接，断点不确定时简短接回原题。'
-    );
-  }
-
   // A board holds one page; rows that did not fit (normalizeBoard keeps them in overflow) go to the chat —
   // inside the one message of that question (replay C06/C32), or alone if the question gets no other.
   postOverflow(turn, board, sources = turn.sources ?? []) {
@@ -3261,7 +3136,7 @@ export class FastSlowAgent {
     } catch {}
     job.inputSources = structuredClone([...sources, ...extra]);
     const historical = requestedPeriod(turn.body, { at: turn.startedAt }) !== beijingPeriod(turn.startedAt);
-    const deliveryHistory = this.recentDeliveryHistory(turn.id);
+    const deliveryHistory = this.played.deliveryHistory(turn.id);
     const messageWindow = this.messageWindow
       ? selectDialogue(this.messageWindow(), {
           turnId: turn.id,
@@ -3338,7 +3213,7 @@ export class FastSlowAgent {
       silence: silenceNote(entries, { now: this.clock() }),
       previousQuestion: previous && !previous.cancelled ? previous.question : '',
       interjection,
-      fastAnswer: this.heardNote(),
+      fastAnswer: this.played.heardNote(),
       initialAnswerPending: turn.readiness?.action === 'think',
       webRequested: turn.webRequested,
       signal: controller.signal,
