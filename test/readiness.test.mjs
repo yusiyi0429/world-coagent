@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readinessDecision } from '@nexus/dialogue/fast-readiness.mjs';
+import { readinessDecision } from '@nexus/dialogue/fast-readiness.ts';
 
 const sources = [{ id: 's1', text: '测试接口计划周五交付。暂未验收。' }];
 const decide = (patch) =>

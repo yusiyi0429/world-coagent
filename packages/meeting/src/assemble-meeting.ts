@@ -3,10 +3,10 @@ import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-
 import { AnswerEvidenceRegion } from '@nexus/dialogue/answer-evidence.ts';
 import { AuricleVad } from '@nexus/dialogue/auricle-vad.ts';
 import { MeetingBoard } from '@nexus/dialogue/board.ts';
-import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.mjs';
+import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.ts';
 import { chatConfig, createChatClient, createDeepThinker } from '@nexus/dialogue/deep-think.ts';
 import { FastSlowAgent } from '@nexus/dialogue/fast-slow.mjs';
-import { createFastReadiness } from '@nexus/dialogue/fast-readiness.mjs';
+import { createFastReadiness } from '@nexus/dialogue/fast-readiness.ts';
 import { createInputControls } from '@nexus/dialogue/input-controls.ts';
 import { createTracer as createLangfuseTracer } from '@nexus/observability/langfuse-trace.mjs';
 import { createTracer } from '@nexus/observability/langsmith-trace.mjs';

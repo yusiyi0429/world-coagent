@@ -1220,7 +1220,7 @@ export function createVisualGen({
       throw Object.assign(Error('Visual refused'), { code: 'MODEL_REFUSAL' });
     const raw = chat ? result.choices?.[0]?.message?.content || '' : extractText(result),
       text = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
-    const board = normalizeBoard(JSON.parse(text).board);
+    const board = normalizeBoard((JSON.parse(text) as { board?: RawBoard }).board);
     return {
       board,
       durationMs: Date.now() - started,

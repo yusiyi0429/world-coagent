@@ -166,7 +166,7 @@ const chatError = async (response: Response, what: string) => {
   const body = (await response.text?.().catch(() => '')) || '';
   let detail = '';
   try {
-    detail = JSON.parse(body).error?.code || '';
+    detail = (JSON.parse(body) as { error?: { code?: string } }).error?.code || '';
   } catch {}
   return Object.assign(Error(what + ' HTTP ' + response.status + (detail ? ' ' + detail : '')), {
     code: 'CHAT_HTTP_' + response.status,

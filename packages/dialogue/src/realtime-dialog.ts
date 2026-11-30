@@ -87,7 +87,7 @@ export function decodeFrame(data: Uint8Array): DecodedFrame {
     pos += 4;
     let message = b.subarray(pos, pos + size).toString();
     try {
-      message = JSON.parse(message).error || message;
+      message = (JSON.parse(message) as { error?: string }).error || message;
     } catch {}
     return { type: 'error', code, message: String(message).slice(0, 400) };
   }

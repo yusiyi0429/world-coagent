@@ -1,6 +1,85 @@
 import { randomUUID } from 'node:crypto';
 import { sseEvents, slowEndpoint, claudeEvent, slowModelDefault } from './slow-brain.ts';
 import { countRedactions } from './redaction.ts';
+import type { ClaudeState } from './slow-brain.ts';
+import type { CodedError, Transport } from './types.ts';
+
+export type Verdict = {
+  type: string;
+  statement: boolean;
+  correct: string;
+  source: { id: string; field: string; updated: string };
+  quote: string;
+  say: string;
+  confidence: number;
+  reason: string;
+};
+
+export type CheckEvidence = {
+  id: string;
+  text: string;
+  title?: string;
+  updated?: string;
+  origin?: string;
+  [field: string]: unknown;
+};
+
+type CheckResult = {
+  verdict: Verdict | null;
+  usage?: unknown;
+  model?: string;
+  input?: string;
+  raw?: string;
+  redactions?: Record<string, number>;
+};
+
+export type FactCheck = (input: {
+  utterance: string;
+  speaker?: string;
+  context?: string;
+  evidence: CheckEvidence[];
+  question?: string;
+  signal?: AbortSignal;
+}) => Promise<CheckResult>;
+
+type Candidate = {
+  id: string;
+  at: number;
+  speaker: string;
+  utterance: string;
+  cues: string[];
+  turn?: number;
+  context?: string;
+  answerId?: string;
+  question?: string;
+  evidenceIds?: string[];
+  check?: { model?: string; usage?: unknown; input?: string; redactions?: Record<string, number> };
+  verdict?: Verdict | null;
+};
+
+type ScreenedCandidate = Candidate & { turn: number; context: string };
+type RawVerdict = {
+  type: string;
+  statement?: unknown;
+  correct?: unknown;
+  source?: { id?: unknown; field?: unknown; updated?: unknown };
+  quote?: unknown;
+  say?: unknown;
+  confidence?: unknown;
+  reason?: unknown;
+};
+type PendingCorrection = { c: ScreenedCandidate; evidence: CheckEvidence | undefined };
+type Decide = (decision: Record<string, unknown>) => void;
+type RawEvidence = { id?: string; text?: unknown; [field: string]: unknown } | null | undefined;
+
+type ModelCheckOptions = {
+  key?: string;
+  base?: string;
+  model?: string;
+  transport?: Transport;
+  timeoutMs?: number;
+  onDecision?: Decide;
+};
 
 // In-meeting fact correction, chat only (user's choice 2026-10-22; the one exception, Nexus correcting its own
 // answer aloud, is createAnswerCheck at the end): Nexus never says it aloud and never
@@ -69,34 +148,34 @@ const DATE =
 const OWNER = /负责|牵头|DRI|owner|在跟|在管|对接人|主导/iu;
 const STATUS = /完成|没完成|未完成|延期|推迟|上线|发布|交付|确认|签约|关闭|启动|草稿|进行中|落地|卡住|阻塞|已经|还没/u;
 const NOT_A_STATEMENT = /[？?]\s*$|^(?:如果|假如|要是|假设)|(?:吗|呢|么)[？?。]?\s*$/u;
-export function factCues(text, { names = [] } = {}) {
+export function factCues(text: unknown, { names = [] }: { names?: unknown[] } = {}) {
   const t = String(text || '');
   if (t.replace(/\s/g, '').length < 6 || NOT_A_STATEMENT.test(t.trim())) return [];
-  const cues = [];
+  const cues: string[] = [];
   if (NUMBER.test(t)) cues.push('number');
   if (DATE.test(t)) cues.push('date');
   if (OWNER.test(t)) cues.push('owner');
   if (STATUS.test(t)) cues.push('status');
-  if (names.some((n) => n && String(n).length >= 2 && t.includes(n))) cues.push('name');
+  if (names.some((n) => n && String(n).length >= 2 && t.includes(String(n)))) cues.push('name');
   // A status or owner word alone is everyday talk; it needs something concrete to check against.
   return cues.some((c) => c === 'number' || c === 'date' || c === 'name') ? cues : [];
 }
 
 // ---------- shared helpers ----------
-const squash = (s) =>
+const squash = (s: unknown) =>
   String(s || '')
     .replace(/[\s\p{P}\p{S}]+/gu, '')
     .toLowerCase();
 // Content terms for "has someone already said the right value": CJK bigrams plus Latin/number tokens.
-export function contentTerms(text) {
+export function contentTerms(text: unknown) {
   const t = String(text || '').toLowerCase(),
-    out = new Set();
+    out = new Set<string>();
   for (const run of t.match(/\p{Script=Han}+/gu) || [])
     for (let i = 0; i < run.length - 1; i++) out.add(run.slice(i, i + 2));
   for (const w of t.match(/[a-z0-9.]+/g) || []) out.add(w);
   return out;
 }
-export function saidAgain(correct, text) {
+export function saidAgain(correct: unknown, text: unknown) {
   const want = contentTerms(correct);
   if (!want.size) return false;
   const have = contentTerms(text);
@@ -104,7 +183,7 @@ export function saidAgain(correct, text) {
   for (const w of want) if (have.has(w)) hit++;
   return hit / want.size >= 0.6;
 }
-const mmdd = (v) => {
+const mmdd = (v: string) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime())
     ? ''
@@ -112,7 +191,7 @@ const mmdd = (v) => {
 };
 
 // ---------- 2. check ----------
-export function parseVerdict(raw) {
+export function parseVerdict(raw: unknown): Verdict | null {
   const text = String(raw || '')
     .trim()
     .replace(/^```(?:json)?\s*/, '')
@@ -121,7 +200,7 @@ export function parseVerdict(raw) {
     b = text.lastIndexOf('}');
   if (a < 0 || b < a) return null;
   try {
-    const v = JSON.parse(text.slice(a, b + 1));
+    const v: RawVerdict = JSON.parse(text.slice(a, b + 1));
     return {
       type: ['说错', '漏了', '张冠李戴', '无问题', '待核实'].includes(v.type) ? v.type : '无问题',
       statement: v.statement === true,
@@ -151,7 +230,7 @@ export function parseVerdict(raw) {
     return null;
   }
 }
-export function renderEvidence(evidence) {
+export function renderEvidence(evidence: CheckEvidence[]) {
   return evidence
     .map(
       (e) =>
@@ -162,7 +241,13 @@ export function renderEvidence(evidence) {
 // Claude through TokenHub's Messages API (same channel as the slow brain), medium effort.
 // No hurry: a correction waits for the next turns anyway, and careful checks took 10-25 s (60 s+ once) live.
 // question set: checking Nexus's own spoken answer (answerCheckInstructions) instead of a participant's sentence.
-export function createFactChecker({ key, base, model = slowModelDefault, transport = fetch, timeoutMs = 120000 } = {}) {
+export function createFactChecker({
+  key,
+  base,
+  model = slowModelDefault,
+  transport = fetch,
+  timeoutMs = 120000,
+}: ModelCheckOptions = {}): FactCheck | null {
   if (!key || !base) return null;
   const endpoint = slowEndpoint(base, model);
   return async ({ utterance, speaker, context, evidence, question, signal }) => {
@@ -206,9 +291,9 @@ export function createFactChecker({ key, base, model = slowModelDefault, transpo
         throw Object.assign(Error('Fact check HTTP ' + response.status), {
           code: 'CORRECTION_HTTP_' + response.status,
         });
-      const state = { text: '', usage: {}, stop: null, thinking: false };
+      const state: ClaudeState = { text: '', usage: {}, stop: null, thinking: false };
       for await (const event of sseEvents(
-        response.body,
+        response.body as ReadableStream<Uint8Array>,
         () => {},
         AbortSignal.any([timeout, ...(signal ? [signal] : [])]),
       ))
@@ -239,7 +324,7 @@ export const selfCheckInstructions = `你在核对 Nexus（会议里的 AI 参�
 不算说错的：判断或建议不同、说得不完整、措辞不准、只是没提到某件事。拿不准就当没说错。
 说错时，speech 写一句要当场说出口的更正：以"更正一下："开头，说清哪里不对、实际是什么，不超过 50 字，口语，不提资料出处。
 只返回一个 JSON 对象，不要代码围栏：{"wrong":true或false,"speech":"更正的话或空字符串","reason":"20 字以内"}`;
-export function parseSelfCheck(raw) {
+export function parseSelfCheck(raw: unknown) {
   const text = String(raw || '')
     .trim()
     .replace(/^```(?:json)?\s*/, '')
@@ -248,7 +333,7 @@ export function parseSelfCheck(raw) {
     b = text.lastIndexOf('}');
   if (a < 0 || b < a) return null;
   try {
-    const v = JSON.parse(text.slice(a, b + 1));
+    const v: { speech?: unknown; wrong?: unknown; reason?: unknown } = JSON.parse(text.slice(a, b + 1));
     const speech = String(v.speech || '')
       .replace(/\s+/g, ' ')
       .trim()
@@ -265,10 +350,26 @@ export function createSelfCheck({
   transport = fetch,
   timeoutMs = 60000,
   onDecision = () => {},
-} = {}) {
+}: ModelCheckOptions = {}) {
   if (!key || !base) return null;
   const endpoint = slowEndpoint(base, model);
-  return async ({ answerId, question, answer, slow = '', transcript = '', silence = '', signal }) => {
+  return async ({
+    answerId,
+    question,
+    answer,
+    slow = '',
+    transcript = '',
+    silence = '',
+    signal,
+  }: {
+    answerId: string;
+    question: string;
+    answer: string;
+    slow?: string;
+    transcript?: string;
+    silence?: string;
+    signal?: AbortSignal;
+  }) => {
     const input = [
       ...(silence ? ['【没收到声音】\n' + silence] : []),
       '【会议记录（按时间，最新在最后；不含 Nexus 自己说的话）】\n' + (transcript || '（暂无）'),
@@ -303,9 +404,9 @@ export function createSelfCheck({
         throw Object.assign(Error('Self check HTTP ' + response.status), {
           code: 'SELF_CHECK_HTTP_' + response.status,
         });
-      const state = { text: '', usage: {}, stop: null, thinking: false };
+      const state: ClaudeState = { text: '', usage: {}, stop: null, thinking: false };
       for await (const event of sseEvents(
-        response.body,
+        response.body as ReadableStream<Uint8Array>,
         () => {},
         AbortSignal.any([timeout, ...(signal ? [signal] : [])]),
       ))
@@ -320,7 +421,12 @@ export function createSelfCheck({
       });
       return verdict?.wrong ? { speech: verdict.speech } : null;
     } catch (error) {
-      onDecision({ answerId, wrong: false, error: error.code || 'SELF_CHECK_FAILED', ms: Date.now() - started });
+      onDecision({
+        answerId,
+        wrong: false,
+        error: (error as CodedError).code || 'SELF_CHECK_FAILED',
+        ms: Date.now() - started,
+      });
       return null;
     }
   };
@@ -336,7 +442,7 @@ export const closerInstructions = `你在决定 Nexus 答完一个问题后，�
 - 本体里的长期负责人、参会人身份和 Nexus 自己的建议都不是本场派工。总结把未确认建议说成已定分工时要纠正，不能再补一组负责人。
 speech 怎么说：不超过 110 字，口语；第一句直接说内容，不用固定开头词（不说"具体来说""补充一点"）；认错最多一句"是我说错了"，不长段道歉，不说"以后会……"；不提资料出处；明确知道负责人才说"请某某来定"，不清楚就说"需要大家定一下"，没有要定的事就不说。可以用慢脑结论里的话，但要接得上快速回答。不出现程序内部的叫法（简报、小抄、检索、快嘴、慢脑、快速回答）。
 只返回一个 JSON 对象，不要代码围栏：{"action":"none"或"add"或"fix","speech":"要说的话或空字符串","reason":"20 字以内"}`;
-export function parseCloser(raw) {
+export function parseCloser(raw: unknown) {
   const text = String(raw || '')
     .trim()
     .replace(/^```(?:json)?\s*/, '')
@@ -345,8 +451,8 @@ export function parseCloser(raw) {
     b = text.lastIndexOf('}');
   if (a < 0 || b < a) return null;
   try {
-    const v = JSON.parse(text.slice(a, b + 1));
-    const action = ['none', 'add', 'fix'].includes(v.action) ? v.action : null;
+    const v: { action: string; speech?: unknown; reason?: unknown } = JSON.parse(text.slice(a, b + 1));
+    const action: string | null = ['none', 'add', 'fix'].includes(v.action) ? v.action : null;
     if (!action) return null;
     const speech = String(v.speech || '')
       .replace(/\s+/g, ' ')
@@ -368,7 +474,7 @@ export function createCloser({
   transport = fetch,
   timeoutMs = 20000,
   onDecision = () => {},
-} = {}) {
+}: ModelCheckOptions = {}) {
   if (!key || !base) return null;
   const endpoint = slowEndpoint(base, model);
   return async ({
@@ -383,6 +489,18 @@ export function createCloser({
     transcript = '',
     silence = '',
     signal,
+  }: {
+    answerId: string;
+    question: string;
+    answer: string;
+    slowSpeech?: string;
+    slowChat?: string;
+    checkFix?: string;
+    before?: string;
+    analysis?: boolean;
+    transcript?: string;
+    silence?: string;
+    signal?: AbortSignal;
   }) => {
     const input = [
       ...(silence ? ['【没收到声音】\n' + silence] : []),
@@ -420,9 +538,9 @@ export function createCloser({
       });
       if (!response.ok)
         throw Object.assign(Error('Closer HTTP ' + response.status), { code: 'CLOSER_HTTP_' + response.status });
-      const state = { text: '', usage: {}, stop: null, thinking: false };
+      const state: ClaudeState = { text: '', usage: {}, stop: null, thinking: false };
       for await (const event of sseEvents(
-        response.body,
+        response.body as ReadableStream<Uint8Array>,
         () => {},
         AbortSignal.any([timeout, ...(signal ? [signal] : [])]),
       ))
@@ -437,7 +555,12 @@ export function createCloser({
       });
       return decision;
     } catch (error) {
-      onDecision({ answerId, action: null, error: error.code || 'CLOSER_FAILED', ms: Date.now() - started });
+      onDecision({
+        answerId,
+        action: null,
+        error: (error as CodedError).code || 'CLOSER_FAILED',
+        ms: Date.now() - started,
+      });
       return null;
     }
   };
@@ -445,6 +568,29 @@ export function createCloser({
 
 // ---------- 3 + 4. release and post ----------
 export class MeetingCorrector {
+  declare check: FactCheck;
+  declare evidence: (text: string) => Promise<RawEvidence[] | null | undefined>;
+  declare postChat: (text: string) => void;
+  declare raiseHand: ((speech: string) => void) | null;
+  declare allowed: () => boolean;
+  declare names: () => unknown[];
+  declare onDecision: Decide;
+  declare clock: () => number;
+  declare redact: (text: string) => string;
+  declare minConfidence: number;
+  declare waitTurns: number;
+  declare cooldownTurns: number;
+  declare maxPerMeeting: number;
+  declare expireMs: number;
+  declare maxChecking: number;
+  declare turn: number;
+  declare recent: { turn: number; speaker: string; text: string }[];
+  declare pending: PendingCorrection[];
+  declare said: Set<string>;
+  declare sent: number;
+  declare lastSentTurn: number;
+  declare checking: number;
+  declare stats: { screened: number; checked: number; sent: number; blocked: number };
   constructor({
     check,
     evidence,
@@ -461,7 +607,23 @@ export class MeetingCorrector {
     maxPerMeeting = 3,
     expireMs = 180000,
     maxChecking = 2,
-  } = {}) {
+  }: {
+    check: FactCheck;
+    evidence: (text: string) => Promise<RawEvidence[] | null | undefined>;
+    postChat: (text: string) => void;
+    raiseHand?: ((speech: string) => void) | null;
+    allowed?: () => boolean;
+    names?: () => unknown[];
+    onDecision?: Decide;
+    clock?: () => number;
+    redact?: (text: string) => string;
+    minConfidence?: number;
+    waitTurns?: number;
+    cooldownTurns?: number;
+    maxPerMeeting?: number;
+    expireMs?: number;
+    maxChecking?: number;
+  }) {
     Object.assign(this, {
       check,
       evidence,
@@ -491,7 +653,7 @@ export class MeetingCorrector {
     this.checking = 0;
     this.stats = { screened: 0, checked: 0, sent: 0, blocked: 0 };
   }
-  decide(c, decision, reason, extra = {}) {
+  decide(c: ScreenedCandidate, decision: string, reason: string, extra: Record<string, unknown> = {}) {
     if (decision === 'sent') this.stats.sent++;
     else this.stats.blocked++;
     try {
@@ -499,7 +661,7 @@ export class MeetingCorrector {
     } catch {}
   }
   // One finished caption sentence.
-  onUtterance(entry) {
+  onUtterance(entry: { final?: boolean; text?: unknown; participantName?: unknown } | null | undefined) {
     if (entry?.final === false || !entry?.text) return;
     const text = String(entry.text).trim(),
       speaker = String(entry.participantName || '');
@@ -510,7 +672,7 @@ export class MeetingCorrector {
     const cues = factCues(text, { names: this.names() });
     if (!cues.length) return;
     this.stats.screened++;
-    const c = {
+    const c: ScreenedCandidate = {
       id: randomUUID(),
       turn,
       speaker,
@@ -542,11 +704,11 @@ export class MeetingCorrector {
     }
     this.runCheck(c);
   }
-  async runCheck(c) {
+  async runCheck(c: ScreenedCandidate) {
     this.checking++;
     try {
       const evidence = ((await this.evidence(c.utterance).catch(() => [])) || [])
-        .filter((e) => e && e.id && e.text)
+        .filter((e): e is NonNullable<RawEvidence> & { id: string } => !!(e && e.id && e.text))
         .map((e) => ({ ...e, text: this.redact(String(e.text)) }));
       c.evidenceIds = evidence.map((e) => e.id);
       if (!evidence.length) {
@@ -554,7 +716,7 @@ export class MeetingCorrector {
         return;
       }
       this.stats.checked++;
-      let result;
+      let result: CheckResult;
       try {
         result = await this.check({
           utterance: c.utterance,
@@ -564,8 +726,8 @@ export class MeetingCorrector {
         });
       } catch (error) {
         // A refusal skips just this sentence; the meeting goes on.
-        this.decide(c, 'blocked', error.code === 'MODEL_REFUSAL' ? 'model_refusal' : 'check_failed', {
-          code: error.code || 'CHECK_FAILED',
+        this.decide(c, 'blocked', (error as CodedError).code === 'MODEL_REFUSAL' ? 'model_refusal' : 'check_failed', {
+          code: (error as CodedError).code || 'CHECK_FAILED',
         });
         return;
       }
@@ -578,19 +740,19 @@ export class MeetingCorrector {
         return;
       }
       // Someone may already have said the right value while the model was checking.
-      if (this.recent.some((r) => r.turn > c.turn && saidAgain(v.correct, r.text))) {
+      if (this.recent.some((r) => r.turn > c.turn && saidAgain(v!.correct, r.text))) {
         this.decide(c, 'blocked', 'corrected_by_others');
         return;
       }
       // Give the room the chance to correct it first: post only if the next turns did not.
-      this.pending.push({ c, evidence: evidence.find((e) => e.id === v.source.id) });
+      this.pending.push({ c, evidence: evidence.find((e) => e.id === v!.source.id) });
       this.watchPending({ turn: this.turn, text: '' });
     } finally {
       this.checking--;
     }
   }
   // The model judges; the code decides.
-  gate(v, evidence, c) {
+  gate(v: Verdict | null | undefined, evidence: CheckEvidence[], c: ScreenedCandidate) {
     if (!v) return 'unreadable_verdict';
     if (v.type === '无问题') return 'no_problem';
     if (!v.statement) return 'not_a_statement';
@@ -603,15 +765,15 @@ export class MeetingCorrector {
     if (this.said.has(this.factKey(v))) return 'already_corrected_once';
     return null;
   }
-  factKey(v) {
+  factKey(v: Verdict) {
     return v.source.id + '|' + v.source.field + '|' + squash(v.correct);
   }
-  watchPending({ turn, text }) {
+  watchPending({ turn, text }: { turn: number; text: string }) {
     const now = this.clock();
     for (const p of [...this.pending]) {
       const { c } = p,
         later = turn - c.turn;
-      if (text && turn > c.turn && saidAgain(c.verdict.correct, text)) {
+      if (text && turn > c.turn && saidAgain(c.verdict!.correct, text)) {
         this.drop(p);
         this.decide(c, 'blocked', 'corrected_by_others');
         continue;
@@ -626,11 +788,11 @@ export class MeetingCorrector {
       this.release(p);
     }
   }
-  drop(p) {
+  drop(p: PendingCorrection) {
     this.pending = this.pending.filter((x) => x !== p);
   }
-  release({ c, evidence }) {
-    const v = c.verdict;
+  release({ c, evidence }: PendingCorrection) {
+    const v = c.verdict!;
     if (!this.allowed()) return this.decide(c, 'blocked', 'outside_people_or_no_company_access');
     if (this.sent >= this.maxPerMeeting) return this.decide(c, 'blocked', 'meeting_limit_reached');
     if (this.turn - this.lastSentTurn < this.cooldownTurns) return this.decide(c, 'blocked', 'cooldown');
@@ -646,7 +808,7 @@ export class MeetingCorrector {
     try {
       this.postChat(message);
     } catch (error) {
-      return this.decide(c, 'blocked', 'chat_failed', { code: error.code || 'CHAT_FAILED' });
+      return this.decide(c, 'blocked', 'chat_failed', { code: (error as CodedError).code || 'CHAT_FAILED' });
     }
     // Said aloud too, with a raised hand (user 10-27); the chat note stays as the written record.
     if (this.raiseHand) {
@@ -682,10 +844,31 @@ export function createAnswerCheck({
   onDecision = () => {},
   minConfidence = 0.85,
   clock = Date.now,
+}: {
+  check?: FactCheck | null;
+  evidence?: (text: string) => Promise<RawEvidence[] | null | undefined> | RawEvidence[];
+  allowed?: () => boolean;
+  names?: () => unknown[];
+  redact?: (text: string) => string;
+  onDecision?: Decide;
+  minConfidence?: number;
+  clock?: () => number;
 } = {}) {
   if (!check) return null;
-  return async ({ answerId, question, text, sources = [], transcript = '' }) => {
-    const c = {
+  return async ({
+    answerId,
+    question,
+    text,
+    sources = [],
+    transcript = '',
+  }: {
+    answerId: string;
+    question?: unknown;
+    text?: unknown;
+    sources?: RawEvidence[];
+    transcript?: string;
+  }) => {
+    const c: Candidate & { question: string } = {
       id: randomUUID(),
       at: clock(),
       answerId,
@@ -694,7 +877,7 @@ export function createAnswerCheck({
       question: String(question || ''),
       cues: factCues(text, { names: names() }),
     };
-    const decide = (decision, reason, extra = {}) => {
+    const decide = (decision: string, reason: string, extra: Record<string, unknown> = {}) => {
       try {
         onDecision({ ...c, decision, reason, ...extra });
       } catch {}
@@ -709,8 +892,8 @@ export function createAnswerCheck({
       return null;
     }
     // What the fast mouth was given, plus whatever else the standing brief and retrieval hold on it.
-    const seen = new Set(),
-      pool = [
+    const seen = new Set<string>(),
+      pool: RawEvidence[] = [
         ...(transcript
           ? [
               {
@@ -725,7 +908,10 @@ export function createAnswerCheck({
         ...((await Promise.resolve(evidence(c.question + '\n' + c.utterance)).catch(() => [])) || []),
       ];
     const ev = pool
-      .filter((e) => e && e.id && e.text && !seen.has(e.id) && seen.add(e.id))
+      .filter(
+        (e): e is NonNullable<RawEvidence> & { id: string } =>
+          !!(e && e.id && e.text && !seen.has(e.id) && seen.add(e.id)),
+      )
       .slice(0, 12)
       .map((e) => ({ ...e, text: redact(String(e.text)) }));
     c.evidenceIds = ev.map((e) => e.id);
@@ -733,12 +919,12 @@ export function createAnswerCheck({
       decide('blocked', 'no_evidence');
       return null;
     }
-    let result;
+    let result: CheckResult;
     try {
       result = await check({ utterance: c.utterance, question: redact(c.question), evidence: ev });
     } catch (error) {
-      decide('blocked', error.code === 'MODEL_REFUSAL' ? 'model_refusal' : 'check_failed', {
-        code: error.code || 'CHECK_FAILED',
+      decide('blocked', (error as CodedError).code === 'MODEL_REFUSAL' ? 'model_refusal' : 'check_failed', {
+        code: (error as CodedError).code || 'CHECK_FAILED',
       });
       return null;
     }
@@ -761,8 +947,8 @@ export function createAnswerCheck({
                   // Mission was found but written as "名称 owner：许安安"), so most of its words in the source is enough.
                   !v.correct ||
                     !(
-                      squash(ev.find((e) => e.id === v.source.id).text).includes(squash(v.correct)) ||
-                      saidAgain(v.correct, ev.find((e) => e.id === v.source.id).text)
+                      squash(ev.find((e) => e.id === v.source.id)?.text).includes(squash(v.correct)) ||
+                      saidAgain(v.correct, ev.find((e) => e.id === v.source.id)?.text)
                     )
                   ? 'correct_value_not_in_source'
                   : !v.quote || !squash(c.utterance).includes(squash(v.quote))
@@ -778,9 +964,9 @@ export function createAnswerCheck({
       decide('blocked', 'outside_people_or_no_company_access');
       return null;
     }
-    const say = v.say
-      ? v.say.replace(/^(更正一下|刚才说错了)[：:，,]?/, '')
-      : `刚才说的「${v.quote}」不对，资料里是「${v.correct}」。`;
+    const say = v!.say
+      ? v!.say.replace(/^(更正一下|刚才说错了)[：:，,]?/, '')
+      : `刚才说的「${v!.quote}」不对，资料里是「${v!.correct}」。`;
     const speech = CORRECTION_LEAD + say;
     decide('sent', 'ready_to_speak', { message: speech });
     return { speech, verdict: v };

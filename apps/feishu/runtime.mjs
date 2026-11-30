@@ -34,7 +34,7 @@ import { sessionConfig, fastSystemRole, baseSpeakingStyle } from '@nexus/dialogu
 import { assembleMeeting, createMeetingModels, createTraceBridge, loadVad } from '@nexus/meeting/assemble-meeting.ts';
 import { meetingCapabilities, capabilityNotes } from '@nexus/dialogue/capabilities.ts';
 import { createRoomWatch } from '@nexus/feishu/room-watch.mjs';
-import { MeetingCorrector } from '@nexus/dialogue/correction.mjs';
+import { MeetingCorrector } from '@nexus/dialogue/correction.ts';
 import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.ts';
 import {
   buildBriefing,

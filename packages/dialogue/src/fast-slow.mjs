@@ -15,7 +15,7 @@ import { ClientEvent } from './realtime-dialog.ts';
 import { BargeInDetector, spokenChars } from './barge-in.ts';
 import { correctTerms } from '@nexus/knowledge/glossary.ts';
 import { personaPrompt } from './persona.ts';
-import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.mjs';
+import { thinkingReceipt, approvedSentence, receiptText } from './fast-readiness.ts';
 import { abortable } from '@nexus/session/abortable.mjs';
 
 // Fast mouth + slow brain.
