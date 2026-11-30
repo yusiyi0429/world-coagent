@@ -11,7 +11,7 @@ const evidence=resolve(root,'docs/validation/session-debug-20261109');
 await mkdir(evidence,{recursive:true});
 const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
 const names=[...new Set((git('diff','--name-only','HEAD')+'\n'+git('ls-files','--others','--exclude-standard'))
-  .split('\n').filter(name=>name.startsWith('runtime/feishu/') && !name.includes('/docs/validation/')))];
+  .split('\n').filter(name=>name && !name.startsWith('docs/validation/')))];
 const changed=names.map(name=>resolve(repo,name)).sort();
 const sourceChanges=new Set(changed.filter(path=>/\.(mjs|js)$/.test(path) && !path.includes('/test/')));
 const dependencies=new Map();

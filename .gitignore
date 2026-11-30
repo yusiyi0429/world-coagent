@@ -1,7 +1,11 @@
-.runtime/
 .env
-*.sqlite*
+.env.*
+!.env.example
 node_modules/
+.runtime/
+*.sqlite*
+*.log
+.DS_Store
 .claude/
 
 # Never commit meeting content, recordings or credentials
@@ -14,4 +18,3 @@ providers.json
 *.token
 *.key
 *.bak*
-.DS_Store
