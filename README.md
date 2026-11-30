@@ -34,7 +34,7 @@ npm run start:live
 
 真实模式会将输入发送到 `.env` 指定的现有模型和语音服务。`NEXUS_LOCAL_WORLD=1` 才会读取真实 World；默认值为 `0`。LangSmith 使用 `.env` 中的开关。Chat 深入研究保持关闭，只有合法的服务主体和全部连接字段齐备后才可启用。
 
-`config/company-progress.md` 保存固定公司进展正文，小抄保留来源与截止日期，慢脑接收完整正文。配置 `BOCHA_API_KEY` 后，会中慢脑先生成三个搜索词组，并行执行一轮联网搜索，再结合已有资料回答。配置和真实探测命令见[配置说明](docs/configuration.md)。
+配置了 world 读取身份时，小抄的公司背景来自 world 公司上下文（各对象最近一条进展记录，标为未确认）；`config/company-progress.md` 只在未配置 world 时作为公司背景。配置 `BOCHA_API_KEY` 后，会中慢脑先生成三个搜索词组，并行执行一轮联网搜索，再结合已有资料回答。配置和真实探测命令见[配置说明](docs/configuration.md)。
 
 ```sh
 npm run smoke:live
