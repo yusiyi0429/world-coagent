@@ -2,6 +2,7 @@
 .env
 *.sqlite*
 node_modules/
+.claude/
 
 # Never commit meeting content, recordings or credentials
 verification/
