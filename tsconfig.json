@@ -17,5 +17,11 @@
     "skipLibCheck": true
   },
   "include": ["apps", "packages", "after-meeting", "scripts", "test", "test-integration"],
-  "exclude": ["node_modules", "**/vendor/**", "apps/*/public/**", "packages/meeting/src/camera/**", "packages/meeting/src/autojoin/**"]
+  "exclude": [
+    "node_modules",
+    "**/vendor/**",
+    "apps/*/public/**",
+    "packages/meeting/src/camera/**",
+    "packages/meeting/src/autojoin/**"
+  ]
 }

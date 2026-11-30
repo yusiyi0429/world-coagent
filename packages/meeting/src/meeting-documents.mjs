@@ -1,127 +1,182 @@
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {createHash} from 'node:crypto';
-import {mkdtemp, readFile, rm, stat} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {setTimeout as wait} from 'node:timers/promises';
-import {attachmentFormat, extractAttachmentText} from './meeting-attachment-text.mjs';
-const execute=promisify(execFile),hash=text=>createHash('sha256').update(text).digest('hex');
-const tokenPattern=/^[A-Za-z0-9_-]{5,128}$/;
-const MAX_ATTACHMENT_BYTES=8*1024*1024;
-const ATTACHMENT_RETRY_DELAY_MS=300;
-const attachmentError=(code)=>Object.assign(Error('Meeting attachment unavailable to Nexus'),{code});
-function attachmentRetryDelay(error){
-  if(['ECONNRESET','EAI_AGAIN','ETIMEDOUT','EPIPE'].includes(error?.code))return ATTACHMENT_RETRY_DELAY_MS;
-  if(typeof error?.stderr!=='string'||error.stderr.length>16_384)return null;
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { attachmentFormat, extractAttachmentText } from './meeting-attachment-text.mjs';
+const execute = promisify(execFile),
+  hash = (text) => createHash('sha256').update(text).digest('hex');
+const tokenPattern = /^[A-Za-z0-9_-]{5,128}$/;
+const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const ATTACHMENT_RETRY_DELAY_MS = 300;
+const attachmentError = (code) => Object.assign(Error('Meeting attachment unavailable to Nexus'), { code });
+function attachmentRetryDelay(error) {
+  if (['ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT', 'EPIPE'].includes(error?.code)) return ATTACHMENT_RETRY_DELAY_MS;
+  if (typeof error?.stderr !== 'string' || error.stderr.length > 16_384) return null;
   let response;
-  try{response=JSON.parse(error.stderr);}catch{return null;}
-  const detail=response?.error;
-  if(response?.ok!==false||response.identity!=='bot'||detail?.retryable!==true)return null;
-  const eligible=detail.type==='network'||(detail.type==='api'&&detail.subtype==='rate_limit');
-  if(!eligible)return null;
-  const delay=Number(detail.retry_after_seconds??0)*1000;
-  if(!Number.isFinite(delay)||delay<0||delay>1000)return null;
-  return Math.max(ATTACHMENT_RETRY_DELAY_MS,delay);
+  try {
+    response = JSON.parse(error.stderr);
+  } catch {
+    return null;
+  }
+  const detail = response?.error;
+  if (response?.ok !== false || response.identity !== 'bot' || detail?.retryable !== true) return null;
+  const eligible = detail.type === 'network' || (detail.type === 'api' && detail.subtype === 'rate_limit');
+  if (!eligible) return null;
+  const delay = Number(detail.retry_after_seconds ?? 0) * 1000;
+  if (!Number.isFinite(delay) || delay < 0 || delay > 1000) return null;
+  return Math.max(ATTACHMENT_RETRY_DELAY_MS, delay);
 }
-export function documentReference(value){
-  try{
-    const url=new URL(value);
-    if(url.protocol!=='https:'||url.username||url.password||url.port||!/(?:^|\.)(?:feishu\.cn|larksuite\.com)$/.test(url.hostname))return null;
-    const match=url.pathname.match(/^\/(docx|wiki|docs|sheets|slides|base|file)\/([A-Za-z0-9_-]{5,128})\/?$/);
-    if(!match)return null;
-    return {kind:match[1],token:match[2],url:url.origin+'/'+match[1]+'/'+match[2]};
-  }catch{return null;}
+export function documentReference(value) {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.port ||
+      !/(?:^|\.)(?:feishu\.cn|larksuite\.com)$/.test(url.hostname)
+    )
+      return null;
+    const match = url.pathname.match(/^\/(docx|wiki|docs|sheets|slides|base|file)\/([A-Za-z0-9_-]{5,128})\/?$/);
+    if (!match) return null;
+    return { kind: match[1], token: match[2], url: url.origin + '/' + match[1] + '/' + match[2] };
+  } catch {
+    return null;
+  }
 }
 
 // Exact, meeting-linked documents only. No catalog search, linked-page crawl,
 // personal identity fallback, or persistent private-content cache.
 export class MeetingDocumentReader {
-  constructor({binary=process.env.NEXUS_LARK_CLI||'lark-cli',run}={}){
-    this.run=run||((args,signal,options={})=>{
-      const env={...process.env,LARKSUITE_CLI_NO_UPDATE_CHECK:'1'};
-      delete env.LARKSUITE_CLI_APP_ID;delete env.LARKSUITE_CLI_APP_SECRET;
-      return execute(binary,args,{signal,timeout:18000,maxBuffer:3*1024*1024,env,...options}).then(r=>r.stdout);
-    });
+  constructor({ binary = process.env.NEXUS_LARK_CLI || 'lark-cli', run } = {}) {
+    this.run =
+      run ||
+      ((args, signal, options = {}) => {
+        const env = { ...process.env, LARKSUITE_CLI_NO_UPDATE_CHECK: '1' };
+        delete env.LARKSUITE_CLI_APP_ID;
+        delete env.LARKSUITE_CLI_APP_SECRET;
+        return execute(binary, args, { signal, timeout: 18000, maxBuffer: 3 * 1024 * 1024, env, ...options }).then(
+          (r) => r.stdout,
+        );
+      });
   }
-  async cli(args,signal){
+  async cli(args, signal) {
     signal?.throwIfAborted();
-    try{
-      const raw=await this.run(['--profile','nexus-meeting-reader',...args,'--as','bot'],signal);
-      const result=typeof raw==='string'?JSON.parse(raw):raw;
-      if(result.ok!==true||result.identity!=='bot')throw Error('Document reader identity or access rejected');
+    try {
+      const raw = await this.run(['--profile', 'nexus-meeting-reader', ...args, '--as', 'bot'], signal);
+      const result = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (result.ok !== true || result.identity !== 'bot') throw Error('Document reader identity or access rejected');
       return result.data;
-    }catch(error){
+    } catch (error) {
       signal?.throwIfAborted();
       // Never include command stdout/stderr, document text or credentials in logs.
-      throw Object.assign(Error('Meeting document unavailable to Nexus'),{code:'MEETING_DOCUMENT_UNAVAILABLE'});
+      throw Object.assign(Error('Meeting document unavailable to Nexus'), { code: 'MEETING_DOCUMENT_UNAVAILABLE' });
     }
   }
-  async resolve(ref,signal){
-    if(!tokenPattern.test(ref.token)||!['docx','wiki'].includes(ref.kind))throw Object.assign(Error('Unsupported meeting document'),{code:'MEETING_DOCUMENT_UNSUPPORTED'});
-    if(ref.kind==='docx')return ref.token;
-    const data=await this.cli(['wiki','+node-get','--node-token',ref.token],signal),node=data.node||data;
-    if(node.obj_type!=='docx'||!tokenPattern.test(node.obj_token))throw Object.assign(Error('Unsupported linked wiki content'),{code:'MEETING_DOCUMENT_UNSUPPORTED'});
+  async resolve(ref, signal) {
+    if (!tokenPattern.test(ref.token) || !['docx', 'wiki'].includes(ref.kind))
+      throw Object.assign(Error('Unsupported meeting document'), { code: 'MEETING_DOCUMENT_UNSUPPORTED' });
+    if (ref.kind === 'docx') return ref.token;
+    const data = await this.cli(['wiki', '+node-get', '--node-token', ref.token], signal),
+      node = data.node || data;
+    if (node.obj_type !== 'docx' || !tokenPattern.test(node.obj_token))
+      throw Object.assign(Error('Unsupported linked wiki content'), { code: 'MEETING_DOCUMENT_UNSUPPORTED' });
     return node.obj_token;
   }
-  async downloadAttachment(ref,signal){
-    const size=Number(ref.size);
-    if(!ref.calendarId||!ref.eventId||!tokenPattern.test(ref.token)||!attachmentFormat(ref.title))
+  async downloadAttachment(ref, signal) {
+    const size = Number(ref.size);
+    if (!ref.calendarId || !ref.eventId || !tokenPattern.test(ref.token) || !attachmentFormat(ref.title))
       throw attachmentError('MEETING_DOCUMENT_UNSUPPORTED');
-    if(!Number.isSafeInteger(size)||size<1||size>MAX_ATTACHMENT_BYTES)
+    if (!Number.isSafeInteger(size) || size < 1 || size > MAX_ATTACHMENT_BYTES)
       throw attachmentError('MEETING_ATTACHMENT_SIZE');
-    const cwd=await mkdtemp(join(tmpdir(),'nexus-meeting-attachment-'));
-    const filename='material.'+attachmentFormat(ref.title);
-    const path=join(cwd,filename);
-    const args=['--profile','nexus-meeting-reader','api','GET',
-      '/open-apis/drive/v1/medias/'+ref.token+'/download','--output',filename,'--as','bot'];
-    try{
+    const cwd = await mkdtemp(join(tmpdir(), 'nexus-meeting-attachment-'));
+    const filename = 'material.' + attachmentFormat(ref.title);
+    const path = join(cwd, filename);
+    const args = [
+      '--profile',
+      'nexus-meeting-reader',
+      'api',
+      'GET',
+      '/open-apis/drive/v1/medias/' + ref.token + '/download',
+      '--output',
+      filename,
+      '--as',
+      'bot',
+    ];
+    try {
       let raw;
-      try{
-        raw=await this.run(args,signal,{cwd});
-      }catch(error){
+      try {
+        raw = await this.run(args, signal, { cwd });
+      } catch (error) {
         signal?.throwIfAborted();
-        const delay=attachmentRetryDelay(error);
-        if(delay===null)throw error;
-        await rm(path,{force:true});
-        await wait(delay,undefined,{signal});
-        raw=await this.run(args,signal,{cwd});
+        const delay = attachmentRetryDelay(error);
+        if (delay === null) throw error;
+        await rm(path, { force: true });
+        await wait(delay, undefined, { signal });
+        raw = await this.run(args, signal, { cwd });
       }
-      const receipt=typeof raw==='string'?JSON.parse(raw):raw;
-      const actual=(await stat(path)).size;
-      if(receipt.ok===false||receipt.identity&&receipt.identity!=='bot'||actual!==size||actual>MAX_ATTACHMENT_BYTES)
+      const receipt = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const actual = (await stat(path)).size;
+      if (
+        receipt.ok === false ||
+        (receipt.identity && receipt.identity !== 'bot') ||
+        actual !== size ||
+        actual > MAX_ATTACHMENT_BYTES
+      )
         throw attachmentError('MEETING_ATTACHMENT_INTEGRITY');
-      return await readFile(path,{signal});
-    }catch(error){
+      return await readFile(path, { signal });
+    } catch (error) {
       signal?.throwIfAborted();
-      if(error?.code==='MEETING_ATTACHMENT_INTEGRITY')throw error;
+      if (error?.code === 'MEETING_ATTACHMENT_INTEGRITY') throw error;
       throw attachmentError('MEETING_DOCUMENT_UNAVAILABLE');
-    }finally{
-      await rm(cwd,{recursive:true,force:true});
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
     }
   }
-  async read(ref,{signal}={}){
-    if(ref.kind==='file'){
-      const bytes=await this.downloadAttachment(ref,signal);
-      const digest=hash(bytes);
-      try{
-        const extracted=await extractAttachmentText(bytes,attachmentFormat(ref.title),{signal});
-        return {objectId:ref.token,version:digest,title:ref.title,contentDigest:digest,...extracted};
-      }catch{
+  async read(ref, { signal } = {}) {
+    if (ref.kind === 'file') {
+      const bytes = await this.downloadAttachment(ref, signal);
+      const digest = hash(bytes);
+      try {
+        const extracted = await extractAttachmentText(bytes, attachmentFormat(ref.title), { signal });
+        return { objectId: ref.token, version: digest, title: ref.title, contentDigest: digest, ...extracted };
+      } catch {
         signal?.throwIfAborted();
         throw attachmentError('MEETING_ATTACHMENT_NO_TEXT');
       }
     }
-    const objectId=await this.resolve(ref,signal);
-    const data=await this.cli(['docs','+fetch','--doc',objectId,'--doc-format','markdown'],signal),doc=data.document;
-    if(!doc||doc.document_id&&doc.document_id!==objectId||typeof doc.content!=='string'||!doc.content.trim()||!/^\d+$/.test(String(doc.revision_id)))throw Object.assign(Error('Invalid meeting document'),{code:'MEETING_DOCUMENT_INVALID'});
-    const text=doc.content.slice(0,14000);
-    return {objectId,version:String(doc.revision_id),title:String(doc.title||ref.title||'会议关联文档').slice(0,200),text,contentDigest:hash(doc.content),truncated:doc.content.length>text.length};
+    const objectId = await this.resolve(ref, signal);
+    const data = await this.cli(['docs', '+fetch', '--doc', objectId, '--doc-format', 'markdown'], signal),
+      doc = data.document;
+    if (
+      !doc ||
+      (doc.document_id && doc.document_id !== objectId) ||
+      typeof doc.content !== 'string' ||
+      !doc.content.trim() ||
+      !/^\d+$/.test(String(doc.revision_id))
+    )
+      throw Object.assign(Error('Invalid meeting document'), { code: 'MEETING_DOCUMENT_INVALID' });
+    const text = doc.content.slice(0, 14000);
+    return {
+      objectId,
+      version: String(doc.revision_id),
+      title: String(doc.title || ref.title || '会议关联文档').slice(0, 200),
+      text,
+      contentDigest: hash(doc.content),
+      truncated: doc.content.length > text.length,
+    };
   }
-  async validate(ref,source,{signal}={}){
-    if(ref.kind==='file')return ref.token===source.documentId&&hash(await this.downloadAttachment(ref,signal))===source.contentDigest;
-    const id=await this.resolve(ref,signal);if(id!==source.documentId)return false;
-    const data=await this.cli(['api','GET','/open-apis/docx/v1/documents/'+id],signal);
-    return String(data.document?.revision_id)===String(source.documentVersion);
+  async validate(ref, source, { signal } = {}) {
+    if (ref.kind === 'file')
+      return (
+        ref.token === source.documentId && hash(await this.downloadAttachment(ref, signal)) === source.contentDigest
+      );
+    const id = await this.resolve(ref, signal);
+    if (id !== source.documentId) return false;
+    const data = await this.cli(['api', 'GET', '/open-apis/docx/v1/documents/' + id], signal);
+    return String(data.document?.revision_id) === String(source.documentVersion);
   }
 }

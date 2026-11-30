@@ -1,5 +1,5 @@
-import {fileURLToPath} from 'node:url';
-import {readConfig} from '@nexus/config/env.mjs';
+import { fileURLToPath } from 'node:url';
+import { readConfig } from '@nexus/config/env.mjs';
 
 const config = readConfig();
 Object.assign(process.env, config);

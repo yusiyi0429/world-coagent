@@ -6,13 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!**/vendor",
-      "!**/package-lock.json",
-      "!.archify",
-      "!docs"
-    ]
+    "includes": ["**", "!**/vendor", "!**/package-lock.json", "!.archify", "!docs", "!**/*.md"]
   },
   "formatter": {
     "enabled": true,
@@ -28,7 +22,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "style": {
         "useTemplate": "off"
       },

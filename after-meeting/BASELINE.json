@@ -100,11 +100,7 @@
     "after-meeting/world-return-runtime.mjs",
     "after-meeting/world-source-lineage.mjs"
   ],
-  "excluded": [
-    "after-meeting/audio-review.mjs",
-    "after-meeting/end-worker.mjs",
-    "after-meeting/dry-run.mjs"
-  ],
+  "excluded": ["after-meeting/audio-review.mjs", "after-meeting/end-worker.mjs", "after-meeting/dry-run.mjs"],
   "contains_runtime_data": false,
   "production_modified": false,
   "existing_repo_dependencies": [

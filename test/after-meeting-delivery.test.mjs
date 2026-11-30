@@ -7,7 +7,7 @@ import { notifyPublishedMinutes } from '../after-meeting/minutes-notification.mj
 import { AfterMeetingQueue } from '../after-meeting/queue.mjs';
 import { publishWikiMinutes } from '../after-meeting/wiki-publication.mjs';
 
-test('minutes delivery retries confirmed unstarted effects after restart without repeating completed writes', async t => {
+test('minutes delivery retries confirmed unstarted effects after restart without repeating completed writes', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-minutes-delivery-'));
   const file = join(dir, 'queue.sqlite');
   let queue = new AfterMeetingQueue(file);
@@ -34,22 +34,36 @@ test('minutes delivery retries confirmed unstarted effects after restart without
   let body;
   let grantReady = false;
   let sendReady = false;
-  const missingPermission = () => Object.assign(Error('permission check failed'), {
-    code: 'NEXUS_PUBLICATION_CLI_FAILED',
-    executionStatus: 'not_started',
-  });
+  const missingPermission = () =>
+    Object.assign(Error('permission check failed'), {
+      code: 'NEXUS_PUBLICATION_CLI_FAILED',
+      executionStatus: 'not_started',
+    });
   const wiki = {
-    async inspect() { return { node_token: 'Parent', space_id: 'Space' }; },
-    async create() { calls.push('create'); return node; },
-    async verifyNode(receipt) { return receipt.nodeToken === node.nodeToken; },
+    async inspect() {
+      return { node_token: 'Parent', space_id: 'Space' };
+    },
+    async create() {
+      calls.push('create');
+      return node;
+    },
+    async verifyNode(receipt) {
+      return receipt.nodeToken === node.nodeToken;
+    },
     async append(receipt, draft) {
       calls.push('append');
       body = draft.body;
       return { remoteId: receipt.docId };
     },
-    async read() { return body; },
-    matches(actual, draft) { return actual === draft.body; },
-    async members() { return members.slice(); },
+    async read() {
+      return body;
+    },
+    matches(actual, draft) {
+      return actual === draft.body;
+    },
+    async members() {
+      return members.slice();
+    },
     async grant(receipt, id) {
       calls.push('grant:' + id);
       if (id === 'ou_second' && !grantReady) throw missingPermission();
@@ -71,15 +85,21 @@ test('minutes delivery retries confirmed unstarted effects after restart without
     },
   };
   const publish = () => publishWikiMinutes(queue, wiki, plan, { enabled: true });
-  const notify = publication => notifyPublishedMinutes(queue, im, {
-    ...publication,
-    notification: {
-      planKey: plan.key,
-      title: plan.title,
-      recipients: plan.recipients,
-      url: 'https://example.feishu.cn/wiki/' + node.nodeToken,
-    },
-  }, { enabled: true });
+  const notify = (publication) =>
+    notifyPublishedMinutes(
+      queue,
+      im,
+      {
+        ...publication,
+        notification: {
+          planKey: plan.key,
+          title: plan.title,
+          recipients: plan.recipients,
+          url: 'https://example.feishu.cn/wiki/' + node.nodeToken,
+        },
+      },
+      { enabled: true },
+    );
   const restart = () => {
     queue.close();
     queue = new AfterMeetingQueue(file);
@@ -110,12 +130,18 @@ test('minutes delivery retries confirmed unstarted effects after restart without
   ]);
   assert.deepEqual(await notify(await publish()), delivered);
   assert.deepEqual(calls, [
-    'create', 'append', 'grant:ou_first', 'grant:ou_second', 'grant:ou_second',
-    'send:ou_first', 'send:ou_second', 'send:ou_second',
+    'create',
+    'append',
+    'grant:ou_first',
+    'grant:ou_second',
+    'grant:ou_second',
+    'send:ou_first',
+    'send:ou_second',
+    'send:ou_second',
   ]);
 });
 
-test('minutes notifications do not repeat sends with unknown outcomes', async t => {
+test('minutes notifications do not repeat sends with unknown outcomes', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-minutes-unknown-'));
   const queue = new AfterMeetingQueue(join(dir, 'queue.sqlite'));
   t.after(() => {

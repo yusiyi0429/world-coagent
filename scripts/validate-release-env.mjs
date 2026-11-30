@@ -1,5 +1,5 @@
 import process from 'node:process';
-import {realpathSync, statSync} from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 
 // 发布只接受不可变镜像摘要，避免同名 tag 在构建后被替换。
 const image = (process.env.NEXUS_DEMO_IMAGE ?? '').trim();
@@ -24,8 +24,15 @@ else {
   }
 }
 if (code) {
-  console.error(JSON.stringify({type: 'release.invalid', code}));
+  console.error(JSON.stringify({ type: 'release.invalid', code }));
   process.exitCode = 1;
 } else {
-  console.log(JSON.stringify({ready: true, image: image.replace(/@sha256:.+$/, '@sha256:<redacted>'), data: true, envFile: true}));
+  console.log(
+    JSON.stringify({
+      ready: true,
+      image: image.replace(/@sha256:.+$/, '@sha256:<redacted>'),
+      data: true,
+      envFile: true,
+    }),
+  );
 }

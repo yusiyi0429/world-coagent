@@ -3,9 +3,10 @@
 // 存储未就绪不算容器存活失败之外的额外信号：这里据实把 readyz 纳入健康判定。
 const deadline = AbortSignal.timeout(4000);
 const [response, desktop, readyResponse] = await Promise.all([
-  fetch('http://127.0.0.1:14682/healthz', {signal: deadline}),
-  fetch('http://127.0.0.1:6080/', {signal: deadline}),
-  fetch('http://127.0.0.1:14682/readyz', {signal: deadline}),
+  fetch('http://127.0.0.1:14682/healthz', { signal: deadline }),
+  fetch('http://127.0.0.1:6080/', { signal: deadline }),
+  fetch('http://127.0.0.1:14682/readyz', { signal: deadline }),
 ]);
 const state = await response.json();
-if (!response.ok || !state.ok || state.agentMode !== 'fast_slow' || !desktop.ok || !readyResponse.ok) process.exitCode = 1;
+if (!response.ok || !state.ok || state.agentMode !== 'fast_slow' || !desktop.ok || !readyResponse.ok)
+  process.exitCode = 1;

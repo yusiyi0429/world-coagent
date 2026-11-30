@@ -1,5 +1,5 @@
-import {PersistenceError} from '@nexus/session/persistence.mjs';
-import {settleDurableCommand} from '@nexus/session/durable-command.mjs';
+import { PersistenceError } from '@nexus/session/persistence.mjs';
+import { settleDurableCommand } from '@nexus/session/durable-command.mjs';
 
 // /native-events 的 ACK 语义（方案 6.1/6.2）：
 // 顺序为「整批验证 → 查原 receipt → 复核 bindingGeneration → 同步接纳 → 等待 durable → 200」。
@@ -12,7 +12,14 @@ import {settleDurableCommand} from '@nexus/session/durable-command.mjs';
 // 内存投影，响应不含持久化声明；部署模式开关由 T6 配置门控统一接线。
 export const NATIVE_ACK_TIMEOUT_MS = 5000;
 
-export async function handleNativeEvents({body, captions, materials, engine, getBindingGeneration, timeoutMs = NATIVE_ACK_TIMEOUT_MS}) {
+export async function handleNativeEvents({
+  body,
+  captions,
+  materials,
+  engine,
+  getBindingGeneration,
+  timeoutMs = NATIVE_ACK_TIMEOUT_MS,
+}) {
   if (engine && body?.protocolVersion === 2) {
     // 1. 整批验证（含跨会身份）：任何一条非法都在产生副作用之前失败。
     const verified = captions.verifyBatch(body);
@@ -21,10 +28,17 @@ export async function handleNativeEvents({body, captions, materials, engine, get
     const generation = getBindingGeneration();
     // 3. 复核 generation：仅无原 receipt 的旧世代批次判 409。
     if (!known && Number.isInteger(body.bindingGeneration) && body.bindingGeneration !== generation) {
-      return {status: 409, payload: {code: 'STALE_BINDING', retryable: false}};
+      return { status: 409, payload: { code: 'STALE_BINDING', retryable: false } };
     }
     if (known) {
-      return settleDurableCommand({engine, receipt: known.receipt, generation: known.bindingGeneration ?? generation, status: 200, success: {ok: true}, timeoutMs});
+      return settleDurableCommand({
+        engine,
+        receipt: known.receipt,
+        generation: known.bindingGeneration ?? generation,
+        status: 200,
+        success: { ok: true },
+        timeoutMs,
+      });
     }
     // 4. 同步接纳：整批（含 checkpoint）一次原子接纳；被引擎拒绝时整批不宣称持久化。
     let result;
@@ -32,7 +46,7 @@ export async function handleNativeEvents({body, captions, materials, engine, get
       result = captions.acceptBatch(body, verified.captions);
     } catch (error) {
       if (error instanceof PersistenceError) {
-        return {status: 503, payload: {code: error.code, retryable: error.retryable === true}};
+        return { status: 503, payload: { code: error.code, retryable: error.retryable === true } };
       }
       throw error;
     }
@@ -40,13 +54,20 @@ export async function handleNativeEvents({body, captions, materials, engine, get
     materials.ingest(body);
     if (result.receipt) {
       // 5. 等待 durable → 200
-      return settleDurableCommand({engine, receipt: result.receipt, generation, status: 200, success: {ok: true}, timeoutMs});
+      return settleDurableCommand({
+        engine,
+        receipt: result.receipt,
+        generation,
+        status: 200,
+        success: { ok: true },
+        timeoutMs,
+      });
     }
     // 零新增且无原 receipt（如全新批次全被过滤）：无可等待的权威写，不宣称持久化
-    return {status: 200, payload: {ok: true, persisted: false, bindingGeneration: generation}};
+    return { status: 200, payload: { ok: true, persisted: false, bindingGeneration: generation } };
   }
   // v1 兼容边界：旧形状与无引擎部署都走内存投影，不等待持久化
   captions.ingest(body);
   materials.ingest(body);
-  return {status: 200, payload: {ok: true}};
+  return { status: 200, payload: { ok: true } };
 }

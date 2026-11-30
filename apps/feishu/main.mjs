@@ -1,13 +1,14 @@
-import {join} from 'node:path';
-import {readConfig, validateLiveConfig} from '@nexus/config/env.mjs';
-import {initialMeeting, writeControlFiles} from './bootstrap.mjs';
+import { join } from 'node:path';
+import { readConfig, validateLiveConfig } from '@nexus/config/env.mjs';
+import { initialMeeting, writeControlFiles } from './bootstrap.mjs';
 
 const config = readConfig();
 validateLiveConfig(config);
-if (process.platform !== 'linux') throw new Error('Feishu runtime requires Linux and PulseAudio. Use npm start for the local browser lab.');
+if (process.platform !== 'linux')
+  throw new Error('Feishu runtime requires Linux and PulseAudio. Use npm start for the local browser lab.');
 initialMeeting(config);
 await writeControlFiles(config);
-Object.assign(process.env, config, {NEXUS_DATA_DIR: join(config.NEXUS_DATA_DIR, 'feishu')});
+Object.assign(process.env, config, { NEXUS_DATA_DIR: join(config.NEXUS_DATA_DIR, 'feishu') });
 await import('@nexus/meeting/prepare-camera.mjs');
 await import('@nexus/meeting/prepare-autojoin.mjs');
 await import('./runtime.mjs');

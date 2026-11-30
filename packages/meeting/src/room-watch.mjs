@@ -1,8 +1,14 @@
-export const captionSpeech = '我能听到大家，但还没收到飞书转录，目前先用语音识别。需要飞书转录的话，请检查 AI 总结是否开启。';
+export const captionSpeech =
+  '我能听到大家，但还没收到飞书转录，目前先用语音识别。需要飞书转录的话，请检查 AI 总结是否开启。';
 
 export function createRoomWatch({
-  say, read, wasReminded = () => false, log = () => {},
-  captionMs = 120000, speechGapMs = 30000, retryMs = 30000,
+  say,
+  read,
+  wasReminded = () => false,
+  log = () => {},
+  captionMs = 120000,
+  speechGapMs = 30000,
+  retryMs = 30000,
 } = {}) {
   const reminded = new Set();
   let meetingId = null;
@@ -14,25 +20,28 @@ export function createRoomWatch({
   let retryAt = 0;
 
   function latest(entries, sources, now) {
-    return entries.reduce((last, {payload}) => {
+    return entries.reduce((last, { payload }) => {
       // 按发言时间判断新鲜度，避免迟到的旧转录被误判为刚刚恢复。
       const end = payload?.endMs;
       return sources.includes(payload?.source) && payload.final && end >= boundAt && end <= now
-        ? Math.max(last, end) : last;
+        ? Math.max(last, end)
+        : last;
     }, -Infinity);
   }
 
-  function due({now, inMeeting, meetingId: id, entries = []}) {
+  function due({ now, inMeeting, meetingId: id, entries = [] }) {
     if (!inMeeting || id !== meetingId || reminded.has(id)) return false;
     const native = latest(entries, ['feishu_native', 'aligned_dual'], now);
     const speech = latest(entries, ['volc_live'], now);
-    return speech - lastSpeechAt <= speechGapMs &&
+    return (
+      speech - lastSpeechAt <= speechGapMs &&
       now - Math.max(lastSpeechAt, speech) <= speechGapMs &&
-      now - Math.max(speechStartedAt, lastCaptionAt, native) >= captionMs;
+      now - Math.max(speechStartedAt, lastCaptionAt, native) >= captionMs
+    );
   }
 
   return function check(input) {
-    const {now, inMeeting, meetingId: id, entries = [], busy = false} = input;
+    const { now, inMeeting, meetingId: id, entries = [], busy = false } = input;
     const activeId = inMeeting ? id : null;
     if (activeId !== meetingId) {
       delivery?.cancel?.();
@@ -69,7 +78,7 @@ export function createRoomWatch({
       onStart: () => {
         if (reminded.has(id)) return;
         reminded.add(id);
-        log('room.captions_reminded', {meetingId: id, outcome: 'first_audio'});
+        log('room.captions_reminded', { meetingId: id, outcome: 'first_audio' });
       },
     });
     if (!delivery) retryAt = now + retryMs;

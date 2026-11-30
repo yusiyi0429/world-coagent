@@ -13,9 +13,9 @@ services:
       NEXUS_TARGET_ID: demo-fastslow
       NEXUS_FEISHU_CONFIG_DIR: /data/nexus-feishu-config
       NEXUS_LARK_CLI: /usr/local/bin/lark-cli
-      NEXUS_MEETING_NO: ''
-      NEXUS_MEETING_ID: ''
-      NEXUS_MEETING_TITLE: ''
+      NEXUS_MEETING_NO: ""
+      NEXUS_MEETING_ID: ""
+      NEXUS_MEETING_TITLE: ""
       NEXUS_SENSITIVE_RULES: /opt/nexus/runtime/shared/sensitive-rules.json
       POSTGRES_APP_URL_FILE: /run/nexus-secrets/production.app.url
       NODE_EXTRA_CA_CERTS: /run/nexus-secrets/postgres-ca.crt
@@ -24,7 +24,7 @@ services:
       - ${NEXUS_POSTGRES_APP_URL_FILE:?Set PostgreSQL app URL secret}:/run/nexus-secrets/production.app.url:ro
       - ${NEXUS_POSTGRES_CA_FILE:?Set PostgreSQL CA certificate}:/run/nexus-secrets/postgres-ca.crt:ro
     ports:
-      - '127.0.0.1:14691:6080'
+      - "127.0.0.1:14691:6080"
     read_only: true
     tmpfs:
       - /tmp:size=768m,mode=1777
@@ -40,13 +40,13 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway
       - world-02.example.com:host-gateway
-    restart: 'no'
+    restart: "no"
     networks:
       - default
       - postgres
     logging:
       driver: json-file
-      options: {max-size: 5m, max-file: '2'}
+      options: { max-size: 5m, max-file: "2" }
 
 networks:
   postgres:
