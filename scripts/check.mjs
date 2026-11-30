@@ -66,5 +66,49 @@ for (const cycle of cycles) {
   failed = true;
   console.error('Import cycle: ' + cycle.map((path) => path.slice(root.length + 1)).join(' -> '));
 }
-console.log(JSON.stringify({ syntaxChecked: files.length, importCycles: cycles.length, failed }));
+const packageDependencies = {
+  meeting: ['dialogue', 'observability', 'session'],
+  dialogue: ['knowledge', 'observability', 'session'],
+  knowledge: ['world'],
+  feishu: ['knowledge', 'session'],
+  observability: [],
+  session: ['world'],
+  claims: ['world'],
+  world: [],
+  config: [],
+};
+const packageOf = (path) => path.slice(root.length + 1).match(/^packages\/([^/]+)\//)?.[1];
+for (const name of await readdir(resolve(root, 'packages'))) {
+  if (packageDependencies[name]) continue;
+  failed = true;
+  console.error('Package without allowed dependencies in scripts/check.mjs: packages/' + name);
+}
+const directionErrors = [];
+for (const file of modules) {
+  const from = packageOf(file);
+  if (!from) continue;
+  const text = await readFile(file, 'utf8');
+  for (const match of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g)) {
+    const specifier = match[1];
+    const workspace = specifier.match(/^@nexus\/([^/]+)/)?.[1];
+    const target = specifier.startsWith('.') ? resolve(dirname(file), specifier) : undefined;
+    if (!workspace && !target) continue;
+    const to = workspace ?? packageOf(target);
+    if (to === from) continue;
+    if (to && packageDependencies[from]?.includes(to)) continue;
+    directionErrors.push(file.slice(root.length + 1) + ' -> ' + specifier);
+  }
+}
+for (const error of directionErrors) {
+  failed = true;
+  console.error('Import against the package direction: ' + error);
+}
+console.log(
+  JSON.stringify({
+    syntaxChecked: files.length,
+    importCycles: cycles.length,
+    directionErrors: directionErrors.length,
+    failed,
+  }),
+);
 if (failed) process.exitCode = 1;
