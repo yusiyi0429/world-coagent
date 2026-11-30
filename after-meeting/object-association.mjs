@@ -1,3 +1,4 @@
+import { isKnownContractVersion } from '@nexus/world/read.ts';
 import { digest } from './queue.mjs';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
 // Reads only exact objects explicitly bound to this meeting's materials/configuration; no catalog search.
@@ -48,7 +49,7 @@ export function createMeetingObjectReader({ getHead, bindings = async () => [], 
             !Number.isSafeInteger(b.version) ||
             !b.revision_id ||
             !b.title ||
-            !['tkos.world/0.2', 'tkos.world/0.3'].includes(h.protocol?.contract_version) ||
+            !isKnownContractVersion(h.protocol?.contract_version) ||
             (a.businessVersion != null && a.businessVersion !== b.version)
           )
             throw Error();

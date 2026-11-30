@@ -1,5 +1,12 @@
 import { beijingPeriod, requestedPeriod } from './meeting-period.mjs';
-import { getCompanyContext, getObject, getObjectContext, getObjectEvents, listObjects } from '@nexus/world/read.ts';
+import {
+  getCompanyContext,
+  getObject,
+  getObjectContext,
+  getObjectEvents,
+  isKnownContractVersion,
+  listObjects,
+} from '@nexus/world/read.ts';
 import { createHash } from 'node:crypto';
 const idPattern = /^[a-f0-9-]{36}$/;
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -208,7 +215,7 @@ export class WorldReader {
           !b ||
           b.object_id !== item.object_id ||
           !Number.isInteger(b.version) ||
-          !['tkos.world/0.2', 'tkos.world/0.3'].includes(object.protocol?.contract_version)
+          !isKnownContractVersion(object.protocol?.contract_version)
         )
           throw Error('本体对象或版本无法核验');
         const metadata = {

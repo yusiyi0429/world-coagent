@@ -85,13 +85,16 @@ export type CompanyMaterial = {
 };
 
 export type CompanyContext = {
-  interface_version: 'tkos.world-company-context/0.1';
+  interface_version: (typeof COMPANY_CONTEXT_VERSIONS)[number];
   observed_at?: string;
   scope: { scope_id: string };
   retrieval: { scanned_headers: number; next_cursor: string | null };
   gaps: { reason: string }[];
   context_pack: { markdown: string; materials: CompanyMaterial[] };
 };
+
+const CONTRACT_VERSIONS = ['tkos.world/0.2', 'tkos.world/0.3', 'world/0.2', 'world/0.3'] as const;
+const COMPANY_CONTEXT_VERSIONS = ['tkos.world-company-context/0.1', 'world-company-context/0.1'] as const;
 
 const READ_TIMEOUT_MS = 15_000;
 const COMPANY_CONTEXT_TIMEOUT_MS = 25_000;
@@ -178,7 +181,7 @@ export async function getCompanyContext(
   });
   const result = unwrap(body) as CompanyContext;
   if (
-    result.interface_version !== 'tkos.world-company-context/0.1' ||
+    !isKnown(COMPANY_CONTEXT_VERSIONS, result.interface_version) ||
     !SCOPE_ID.test(result.scope?.scope_id || '') ||
     !Array.isArray(result.context_pack?.materials) ||
     typeof result.context_pack.markdown !== 'string' ||
@@ -192,6 +195,14 @@ export async function getCompanyContext(
   )
     throw Error('公司全局资料格式不符');
   return result;
+}
+
+export function isKnownContractVersion(version: unknown): boolean {
+  return isKnown(CONTRACT_VERSIONS, version);
+}
+
+function isKnown(versions: readonly string[], version: unknown) {
+  return typeof version === 'string' && versions.includes(version);
 }
 
 function read(client: WorldClient, path: string, signal: AbortSignal | undefined) {
