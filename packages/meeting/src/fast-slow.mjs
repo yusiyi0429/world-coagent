@@ -150,12 +150,6 @@ const wholeVersion = (speech, chat) => {
     sp = String(speech || '').trim();
   return !sp || bigramOverlap(sp, c) >= 0.6 ? c : c ? sp + '\n\n' + c : sp;
 };
-// A spoken correction always leads its chat message, word for word (replay C12-3 r54: it was dropped as "already in the detail").
-const correctionVersion = (speech, chat) => {
-  const c = String(chat || '').trim(),
-    sp = String(speech || '').trim();
-  return [sp, c].filter(Boolean).join('\n\n');
-};
 export const listingQuestion = (q) =>
   /有哪些|有几个|几个|多少个|多少条|列一下|列出|都有谁|清单|全部的?/.test(String(q || ''));
 export const noteRequest = (q) => /记(?:一下|下来|个|一个|上)|作为(?:一个)?需求|帮我记/.test(String(q || ''));
@@ -243,6 +237,7 @@ export const baseSpeakingStyle =
 
 import { selectDialogue, sourceReferences } from './model-dialogue.mjs';
 import { DeepResearch } from './dialogue/deep-research.ts';
+import { FactCorrection, correctionVersion } from './dialogue/fact-correction.ts';
 
 export class FastSlowAgent {
   constructor({
@@ -341,8 +336,6 @@ export class FastSlowAgent {
       raiseExpireMs,
       pttRejoinMs,
       correctionExpireMs,
-      checkAnswer,
-      selfCheck,
       closer,
       closerTimeoutMs,
       checkWaitMs,
@@ -475,6 +468,27 @@ export class FastSlowAgent {
       },
       toChat: (job, text, reason) => this.toChat(job, text, reason),
     });
+    this.factCorrection = new FactCorrection(
+      { checkAnswer, selfCheck },
+      {
+        clock: () => this.clock(),
+        emit: (type, payload) => this.emit(type, payload),
+        isRunning: () => this.running,
+        redact: (text) => this.redact(text),
+        transcript: () => this.transcript(),
+        canUseAnswer: (turn) => this.canUseAnswer(turn),
+        toChat: (job, text, reason) => this.toChat(job, text, reason),
+        latestAnswerId: () => this.latestAnswerId,
+        closerOwns: (turn) => Boolean(this.closer) && !turn.bypassCloser,
+        isSlowRunning: (answerId) => this.slowJobs.has(answerId),
+        putFirst: (item) => this.slowQueue.unshift(item),
+        putLast: (item) => this.slowQueue.push(item),
+        raiseHand: (item, reason) => this.raiseHand(item, reason),
+        trySlow: () => this.trySlow(),
+        queuedItems: () => [...this.slowQueue, ...this.backlog],
+        dropItem: (item) => this.dropItem(item),
+      },
+    );
     this.bargeIn = vad ? new BargeInDetector({ vad, onEvent: (type, payload) => this.onBargeIn(type, payload) }) : null;
   }
   get speaking() {
@@ -1222,7 +1236,7 @@ export class FastSlowAgent {
     }
     this.dropInterjection('question_asked');
     this.latestAnswerId = turn.id;
-    this.retireCorrections();
+    this.factCorrection.retireStale();
     const previous = this.relateToPendingSlow(turn);
     this.syncHand();
     // Three screens per question (user 10-26): the default orb (now labelled), the fast screen, the slow screen.
@@ -2130,8 +2144,8 @@ export class FastSlowAgent {
         if (turn.kind === 'answer' || (turn.kind === 'slow' && !turn.filler)) this.rememberDelivery(turn);
         if (turn.kind === 'answer') {
           this.metrics.answers++;
-          this.checkFastAnswer(turn);
-          this.selfCheckAnswer(turn);
+          this.factCorrection.checkSpokenAnswer(turn);
+          this.factCorrection.selfCheckAnswer(turn);
           this.closeTurn(turn);
           this.awaitDeep(turn);
           if (turn.unbackedJob) this.remindUnbacked(turn, turn.unbackedJob);
@@ -2734,43 +2748,6 @@ export class FastSlowAgent {
         'no_ontology_figures',
       );
   }
-  // ---------- spoken correction of the fast answer ----------
-  // The fast mouth stated a fact wrongly (status, number, name, date, whether something exists): once its
-  // answer is done, the same strict check as the in-meeting correction runs on it; a confirmed error is
-  // corrected aloud at the next quiet moment — "更正一下：" plus one sentence — not bound by the
-  // supplement's time window. Views and supplements keep their own rules.
-  checkFastAnswer(turn) {
-    if (!this.checkAnswer || turn.kind !== 'answer' || !turn.spoken) return;
-    // Kept so the closing word can wait for it (replay C12 r54: the check landed 0.2 s after an "add" and was said
-    // on its own — a third turn).
-    turn.checkPending = Promise.resolve(
-      this.checkAnswer({
-        answerId: turn.id,
-        question: turn.body,
-        text: turn.spoken,
-        sources: turn.sources || [],
-        transcript: this.redact(recentTranscriptText(preferCaptions(this.transcript()), { chars: 4000 })),
-      }),
-    )
-      .then((found) => {
-        if (!found?.speech || !this.running) return;
-        // The closing word still to come (or still deciding) takes it in; already said a correction: nothing more.
-        if (this.closer && !turn.bypassCloser && (this.slowJobs.has(turn.id) || turn.slowFull)) {
-          if (!turn.closed) {
-            turn.checkFix = found.speech.replace(/^更正一下[：:]?/, '');
-            this.emit('answer.check_folded', { answerId: turn.id });
-            return;
-          }
-          if (turn.closed === 'fix') {
-            this.emit('answer.check_folded', { answerId: turn.id, after: 'fix' });
-            return;
-          }
-        }
-        this.queueCorrection(turn, found.speech, 'answer_check');
-      })
-      .catch(() => {});
-  }
-
   // What the slow brain's result becomes: said (after the answer, or with a raised hand), or the written detail.
   afterSlow(turn, job, result) {
     if (/^更正(?:一下)?[：:，,]/.test(result.speech || '')) {
@@ -2778,7 +2755,7 @@ export class FastSlowAgent {
       turn.closed = 'fix';
     }
     if (result.fix && this.latestAnswerId !== turn.id) {
-      this.retireCorrection(turn, correctionVersion(result.speech, result.chat));
+      this.factCorrection.retire(turn, correctionVersion(result.speech, result.chat));
       return;
     }
     // Nothing to say aloud: the list (with any rows the screen could not hold) is the one message now.
@@ -2903,7 +2880,7 @@ export class FastSlowAgent {
       turn.closed = d?.action || 'fallback';
       this.emit('slow.closed', { answerId: turn.id, action: turn.closed, ms: this.clock() - started });
       if (d?.action === 'fix' && this.latestAnswerId !== turn.id) {
-        this.retireCorrection(turn, correctionVersion(d.speech, r.chat));
+        this.factCorrection.retire(turn, correctionVersion(d.speech, r.chat));
         return;
       }
       // Held back, or a new question came meanwhile: the usual rules for an overtaken result.
@@ -2926,55 +2903,8 @@ export class FastSlowAgent {
     });
   }
 
-  // Nexus's own words checked against the meeting record and the slow brain's conclusion, once both the fast
-  // answer is spoken and the slow brain is done (it starts before the fast answer exists, so it cannot judge it
-  // itself). 10-27: "听到了" was false, the slow brain knew, and nobody heard a correction. A found error is
-  // said aloud at the next quiet moment, whatever the question was (user: "说错了必须要更正").
-  selfCheckAnswer(turn) {
-    if (this.closer && !turn.bypassCloser) return;
-    if (!this.selfCheck || turn.selfChecked || turn.kind !== 'answer' || !turn.done || !turn.spoken || !turn.slowResult)
-      return;
-    turn.selfChecked = true;
-    const entries = this.transcript();
-    Promise.resolve(
-      this.selfCheck({
-        answerId: turn.id,
-        question: turn.body,
-        answer: turn.spoken,
-        slow: [turn.slowResult.speech, turn.slowResult.chat].filter(Boolean).join('\n'),
-        transcript: this.redact(recentTranscriptText(preferCaptions(entries), { chars: 4000 })),
-        silence: silenceNote(entries, { now: this.clock() }),
-      }),
-    )
-      .then((found) => {
-        if (found?.speech && this.running) this.queueCorrection(turn, found.speech, 'self_check');
-      })
-      .catch(() => {});
-  }
-  // A participant stated a company fact wrongly (user 10-27: "其他人说错的可以举手说，还是要敢说"): Nexus raises its
-  // hand and says it at the next quiet moment; the chat already holds the written note with its source.
-  raiseCorrection({ speech, topic = '核对一个事实' }) {
-    if (!speech || !this.running) return false;
-    const job = {
-      answerId: 'fact:' + randomUUID(),
-      question: '',
-      turn: null,
-      correction: true,
-      others: true,
-      noChat: true,
-      questionEndedAt: this.clock(),
-    };
-    const item = {
-      job,
-      speech: /^更正/.test(speech) ? speech : '更正一下：' + speech,
-      readyAt: this.clock(),
-      correction: true,
-      topic,
-    };
-    this.slowQueue.push(item);
-    this.raiseHand(item, 'participant_fact');
-    this.trySlow();
-    return true;
+  raiseCorrection(correction) {
+    return this.factCorrection.raiseFromParticipant(correction);
   }
   // A spoken notice from the program (room watch: no sound, no transcription), said at the next quiet moment.
   notice(speech, reason = 'notice', { valid = () => true, onStart } = {}) {
@@ -3026,42 +2956,6 @@ export class FastSlowAgent {
     this.emit('notice.queued', { reason });
     this.trySlow();
     return handle;
-  }
-  queueCorrection(turn, text, from) {
-    if (turn.cancelled) return;
-    if (turn.closed === 'fix') {
-      this.emit('answer.check_folded', { answerId: turn.id, after: 'fix', from });
-      return;
-    }
-    if (this.latestAnswerId !== turn.id) {
-      this.retireCorrection(turn, text);
-      return;
-    }
-    if (turn.correctionQueued) return;
-    turn.correctionQueued = true;
-    const speech = /^更正/.test(text) ? text : '更正一下：' + text;
-    this.slowQueue.unshift({
-      job: { answerId: turn.id, question: turn.body, turn, correction: true, questionEndedAt: turn.startedAt },
-      speech,
-      readyAt: this.clock(),
-      correction: true,
-    });
-    this.emit('answer.correction_ready', { answerId: turn.id, speech, from });
-    this.trySlow();
-  }
-  // A follow-up now owns the spoken answer. Old corrections stay available in
-  // writing, but cannot arrive late and repeat (or correct) the follow-up.
-  retireCorrection(turn, text) {
-    if (turn.retiredCorrectionPosted || !this.canUseAnswer(turn)) return;
-    turn.retiredCorrectionPosted = true;
-    this.toChat({ answerId: turn.id, question: turn.body }, text, 'superseded_correction');
-  }
-  retireCorrections() {
-    for (const item of [...this.slowQueue, ...this.backlog]) {
-      if (item.job.answerId === this.latestAnswerId || !item.job.turn || !(item.correction || item.fix)) continue;
-      this.dropItem(item);
-      this.retireCorrection(item.job.turn, correctionVersion(item.speech, item.chat));
-    }
   }
 
   // ---------- slow brain ----------
@@ -3654,7 +3548,7 @@ export class FastSlowAgent {
         // Paths the closing word does not cover (held, overtaken, interjections, deep) keep the separate self check.
         if (!this.closer || job.awaiting || job.toChat || interjection || turn.kind !== 'answer') {
           turn.bypassCloser = true;
-          this.selfCheckAnswer(turn);
+          this.factCorrection.selfCheckAnswer(turn);
         }
         // A newer question may still say it follows up this one: hold the whole result until then.
         if (job.awaiting) {
@@ -3721,7 +3615,7 @@ export class FastSlowAgent {
         }
         this.flushOverflow(turn.id);
         turn.slowResult = { speech: '', chat: '', failed: true };
-        this.selfCheckAnswer(turn);
+        this.factCorrection.selfCheckAnswer(turn);
       });
   }
   // A ready conclusion is said (user 10-23: the slow brain's thinking is meant to be heard; the chat is only
