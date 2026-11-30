@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Nexus Meeting Canvas",
+  "version": "1.1.0",
+  "description": "Provide Nexus's meeting canvas and introduce Nexus once after each admission.",
+  "host_permissions": ["http://127.0.0.1:14682/*"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [
+    {"matches": ["https://vc.feishu.cn/*"], "js": ["render-board.js", "camera.js"], "run_at": "document_start", "world": "MAIN"},
+    {"matches": ["https://vc.feishu.cn/*"], "js": ["bridge.js", "join-greeting.js", "chat-post.js"], "run_at": "document_start"}
+  ]
+}

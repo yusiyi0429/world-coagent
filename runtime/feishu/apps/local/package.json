@@ -1,0 +1,12 @@
+{
+  "name": "@nexus/local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@nexus/meeting": "*",
+    "@nexus/session": "*",
+    "@nexus/config": "*",
+    "ws": "8.22.0"
+  }
+}

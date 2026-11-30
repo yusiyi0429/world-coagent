@@ -1,0 +1,16 @@
+.runtime/
+.env
+*.sqlite*
+node_modules/
+
+# Never commit meeting content, recordings or credentials
+verification/
+*.wav
+*.pcm
+*.webm
+*.mp3
+providers.json
+*.token
+*.key
+*.bak*
+.DS_Store

@@ -1,0 +1,54 @@
+name: nexus-feishu-demo
+# 本栈不包含任何数据库 service：权威 PostgreSQL 由独立管理的外部实例提供（见 docs/realtime-persistence-execution-plan.md 第 8 节）。
+services:
+  desktop:
+    # 发布值必须使用不可变 digest（repository@sha256:...），部署前由发布脚本校验。
+    image: ${NEXUS_DEMO_IMAGE:?Set the frozen demo image digest}
+    container_name: nexus-feishu-demo
+    env_file:
+      - ${NEXUS_DEMO_ENV:?Set the private environment file}
+    environment:
+      HOME: /data/nexus-cli-home
+      NEXUS_DATA_DIR: /data
+      NEXUS_TARGET_ID: demo-fastslow
+      NEXUS_FEISHU_CONFIG_DIR: /data/nexus-feishu-config
+      NEXUS_LARK_CLI: /usr/local/bin/lark-cli
+      NEXUS_MEETING_NO: ''
+      NEXUS_MEETING_ID: ''
+      NEXUS_MEETING_TITLE: ''
+      NEXUS_SENSITIVE_RULES: /opt/nexus/runtime/shared/sensitive-rules.json
+      POSTGRES_APP_URL_FILE: /run/nexus-secrets/production.app.url
+      NODE_EXTRA_CA_CERTS: /run/nexus-secrets/postgres-ca.crt
+    volumes:
+      - ${NEXUS_DEMO_DATA:?Set dedicated data directory}:/data
+      - ${NEXUS_POSTGRES_APP_URL_FILE:?Set PostgreSQL app URL secret}:/run/nexus-secrets/production.app.url:ro
+      - ${NEXUS_POSTGRES_CA_FILE:?Set PostgreSQL CA certificate}:/run/nexus-secrets/postgres-ca.crt:ro
+    ports:
+      - '127.0.0.1:14691:6080'
+    read_only: true
+    tmpfs:
+      - /tmp:size=768m,mode=1777
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chromium-seccomp.json
+    pids_limit: 1024
+    cpus: 3
+    mem_limit: 2g
+    dns: [223.5.5.5, 1.1.1.1]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+      - world-02.example.com:host-gateway
+    restart: 'no'
+    networks:
+      - default
+      - postgres
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '2'}
+
+networks:
+  postgres:
+    external: true
+    name: nexus-feishu-demo-postgres_default

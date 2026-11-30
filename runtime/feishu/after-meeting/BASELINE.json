@@ -1,0 +1,131 @@
+{
+  "source_container_image": "sha256:0bcebfc5f4a33a46e49c33988e8d392d56764c405f16c10f0cea13be73821a9e",
+  "source_release": "/data/nexus-after-worker/releases/db43-minutes-88fa953399d8",
+  "source_kind": "application_source_only",
+  "modules": [
+    {
+      "path": "after-meeting/contracts.mjs",
+      "baseline_sha256": "56bd76e9a2c88f51b12974f9a50ea154b66ae87e098befb6785346c692a3f868",
+      "integrated_sha256": "56bd76e9a2c88f51b12974f9a50ea154b66ae87e098befb6785346c692a3f868"
+    },
+    {
+      "path": "after-meeting/feishu-source-adapter.mjs",
+      "baseline_sha256": "49aaf183e313b4cacd08ab3dccfed4bc1019348644c7627871b6cd040a2b932b",
+      "integrated_sha256": "bd52784ffaa3891126f0242c67ed546f18b6024b6856f40cea90049dc4e5365f"
+    },
+    {
+      "path": "after-meeting/feishu-verbatim-source.mjs",
+      "baseline_sha256": "dcb0af72db5b7837c968adf645f98a826df227f9d7eba40c7707660f70a67ca2",
+      "integrated_sha256": "dcb0af72db5b7837c968adf645f98a826df227f9d7eba40c7707660f70a67ca2"
+    },
+    {
+      "path": "after-meeting/minutes-draft.mjs",
+      "baseline_sha256": "1b48b1c922792a2a3380504ad433b1f3483b32875185b4c2378ed3cec391df5c",
+      "integrated_sha256": "1b48b1c922792a2a3380504ad433b1f3483b32875185b4c2378ed3cec391df5c"
+    },
+    {
+      "path": "after-meeting/minutes-notification.mjs",
+      "baseline_sha256": "ebb4a5e6e740335efa8b43bed697855724a0264408622de9be8674d460840f27",
+      "integrated_sha256": "ebb4a5e6e740335efa8b43bed697855724a0264408622de9be8674d460840f27"
+    },
+    {
+      "path": "after-meeting/minutes-readable.mjs",
+      "baseline_sha256": "03e3488560249e3f62e976d3fc58bd25327b88a0da2eda4c0458068bc0792566",
+      "integrated_sha256": "03e3488560249e3f62e976d3fc58bd25327b88a0da2eda4c0458068bc0792566"
+    },
+    {
+      "path": "after-meeting/minutes-selector.mjs",
+      "baseline_sha256": "b505dd4ec1eb31597e16fd7981d208b025ce639e26bbfe3b3b28cf81ab94a237",
+      "integrated_sha256": "ebb29c6a2b52c82e285f029ff631cbce3980b38dc2c98d26b6a44a6c891e26fc"
+    },
+    {
+      "path": "after-meeting/minutes-semantic-review.mjs",
+      "baseline_sha256": "839fb625c52e5a68af53e2cf61d2da00fb3c2239046d0246d037235ce975f26f",
+      "integrated_sha256": "783780962d4ded320af47ca1f5e696b53010fce53d75ae671e451e256d678c7f"
+    },
+    {
+      "path": "after-meeting/nexus-publication-cli.mjs",
+      "baseline_sha256": "18326ac9b073a89be86fe7878c257510df2f6de1e7d7ff84232d22fe530a23a5",
+      "integrated_sha256": "18326ac9b073a89be86fe7878c257510df2f6de1e7d7ff84232d22fe530a23a5"
+    },
+    {
+      "path": "after-meeting/object-association.mjs",
+      "baseline_sha256": "78ecdd520045c17eb263bd94e4ea1964d1ad5aca63dacaa1f7d1a00a08966a22",
+      "integrated_sha256": "6c74fac791423eac81aea5e048c5d5a23c59f75448f83429367bbca3f99fd087"
+    },
+    {
+      "path": "after-meeting/official-minutes.mjs",
+      "baseline_sha256": "6f6c2efc1ae1af426291a8f7c82c5525610c01ed87d565ee8489e378a09718ca",
+      "integrated_sha256": "6f6c2efc1ae1af426291a8f7c82c5525610c01ed87d565ee8489e378a09718ca"
+    },
+    {
+      "path": "after-meeting/pipeline.mjs",
+      "baseline_sha256": "71b97047f772907430f6c56bd2898f4c894289b41b12f7ac07e6f57cbeb88704",
+      "integrated_sha256": "187cdb5f8d8238754fcb1c7f77887eacfa18b9500e268f5705e5a198cbfaa8ce"
+    },
+    {
+      "path": "after-meeting/queue.mjs",
+      "baseline_sha256": "900e1eff8311fb9fa448001f8457aa5a7615cff270e025b73ec1b68fdd58403f",
+      "integrated_sha256": "900e1eff8311fb9fa448001f8457aa5a7615cff270e025b73ec1b68fdd58403f"
+    },
+    {
+      "path": "after-meeting/runtime-bridge.mjs",
+      "baseline_sha256": "c5bf776175aca38f994fd74b8cae392b538807f9744793867f5d5146e271c59a",
+      "integrated_sha256": "547fa63d71b957984fd0f199a91cb063622630395588b234830aa8348c5dc419"
+    },
+    {
+      "path": "after-meeting/standalone-worker.mjs",
+      "baseline_sha256": "dd1a4df610c37f7011b0eb9ec79178453d9f0ad7fbb8e08c5a58604ca878d7ed",
+      "integrated_sha256": "ec1933e4451166d3b41c13a32c6898f921f7611b5626400f778371ca1beaa7dd"
+    },
+    {
+      "path": "after-meeting/wiki-draft-plan.mjs",
+      "baseline_sha256": "a5386529933c20dc16a31f8cc22c85465d6893ba46618fb143baf9858d80e80e",
+      "integrated_sha256": "a5386529933c20dc16a31f8cc22c85465d6893ba46618fb143baf9858d80e80e"
+    },
+    {
+      "path": "after-meeting/wiki-publication.mjs",
+      "baseline_sha256": "cea2f4a298c894d5d71a90f3ad2409b265e63f73ab5ea9cf382300962c9974e2",
+      "integrated_sha256": "cea2f4a298c894d5d71a90f3ad2409b265e63f73ab5ea9cf382300962c9974e2"
+    },
+    {
+      "path": "feishu-client/redaction.mjs",
+      "baseline_sha256": "5d434024ab4ada4f813b77f7f65870f5aa2d8c4c7f34f996e91a60663d9f5b3c",
+      "integrated_sha256": "5d434024ab4ada4f813b77f7f65870f5aa2d8c4c7f34f996e91a60663d9f5b3c"
+    }
+  ],
+  "new_adapter_modules": [
+    "after-meeting/world-source-return.mjs",
+    "after-meeting/world-candidates.mjs",
+    "after-meeting/world-return-runtime.mjs",
+    "after-meeting/world-source-lineage.mjs"
+  ],
+  "excluded": [
+    "after-meeting/audio-review.mjs",
+    "after-meeting/end-worker.mjs",
+    "after-meeting/dry-run.mjs"
+  ],
+  "contains_runtime_data": false,
+  "production_modified": false,
+  "existing_repo_dependencies": [
+    {
+      "path": "feishu-client/meeting-identity.mjs",
+      "baseline_sha256": "52289621b89de1eeee92241085cd920bfdd973bd91dfa0438b335acfc59a9dd0",
+      "already_in_repo": true,
+      "matches_source_release": true
+    },
+    {
+      "path": "server/abortable.mjs",
+      "baseline_sha256": "8e5405784302c8e76f9217518e82e8cfe26167aed9e6c9d436cd490964d26895",
+      "already_in_repo": true,
+      "matches_source_release": true
+    },
+    {
+      "path": "server/world.mjs",
+      "baseline_sha256": "f59f297ae132b1e29d6cfe1cab2f131b8998683b7956adf26c15b5885c1dd168",
+      "already_in_repo": true,
+      "exact_object_get_preserved": true,
+      "other_changes": "P1 company-context retrieval"
+    }
+  ]
+}

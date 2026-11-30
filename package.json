@@ -1,0 +1,17 @@
+{
+  "name": "meeting-coagent-demo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server/main.mjs",
+    "test": "node --test test/*.test.mjs",
+    "after-meeting": "node after-meeting/standalone-worker.mjs"
+  },
+  "dependencies": {
+    "langsmith": "0.10.8",
+    "ws": "8.22.0"
+  }
+}

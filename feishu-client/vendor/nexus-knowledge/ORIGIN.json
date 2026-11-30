@@ -1,0 +1,15 @@
+{
+  "source_component": "nexus-feishu-client",
+  "image_tag": "nexus-feishu-client:20261101-evidence-fc771e544840",
+  "image_sha256": "sha256:40f6d6e8c2dbe9e19806c528382c70d07e91fd2d8c73e5539717b2fcf357287f",
+  "source_path": "/opt/nexus/feishu-adapter/src/knowledge.ts",
+  "sha256": "d4f854bf8a5210502b1b4b7e8f50d5bf68be3b058d8b2a7b0714c60391e25284",
+  "implementation_changed": false,
+  "static_dependencies": [
+    "node:fs/promises",
+    "node:path",
+    "node:url"
+  ],
+  "embedded_secrets_found": false,
+  "license_notice": "Internal application source already used by this component. The deployed directory contained no separate LICENSE, NOTICE, or package license metadata. This records the original provenance without adding or changing a license grant."
+}

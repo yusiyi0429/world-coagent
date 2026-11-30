@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexus 会中快慢脑 · 本地测试</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header><div><p class="eyebrow">NEXUS · LOCAL LAB</p><h1>会中快慢脑</h1></div><span id="mode">连接中</span></header>
+    <p id="description">加载本地测试环境…</p>
+    <section class="composer">
+      <label for="question">向 Nexus 提问</label>
+      <textarea id="question" rows="3" placeholder="例如：测试接口何时交付？">测试接口何时交付？</textarea>
+      <div class="actions"><button id="ask">发送问题</button><button id="voice" class="secondary">开始语音</button><button id="stop" class="secondary">停止回答</button><button id="reset" class="quiet">清空上下文</button></div>
+      <p id="message" role="status"></p>
+    </section>
+    <div class="columns">
+      <section><h2>回答与依据</h2><canvas id="canvas" width="1280" height="720" aria-label="会议画面预览"></canvas><div id="board"><p>等待提问</p></div><div id="answers"></div><div id="evidence"></div><h3>书面补充</h3><p id="chat"></p></section>
+      <section><h2>会议上下文</h2><label for="context">补充一段讨论</label><textarea id="context" rows="3" placeholder="只读演示也可以，最终交付条件还要核对。"></textarea><button id="add-context" class="secondary">加入本场上下文</button><div id="transcript"></div></section>
+    </div>
+    <section id="input-debug">
+      <h2>输入与指令调试</h2>
+      <p>慢思考和深改写：默认 system 只读，实验补充在下方选平台版本。简报、资料、讨论、摘要和中间结果作为参考材料分块，保留来源；不会变成 system。</p>
+      <details><summary>本场材料与简报</summary>
+        <label><input type="checkbox" id="briefing-use-override"> 使用本场人工简报覆盖自动简报（未独立核实）</label>
+        <textarea id="briefing-override" rows="4" placeholder="只影响本场下一次新请求，不修改正式资料或默认文件。"></textarea>
+        <fieldset><legend>下一次请求带哪些材料</legend>
+          <label><input type="checkbox" id="include-briefing" checked> 简报</label>
+          <label><input type="checkbox" id="include-sources" checked> 检索资料</label>
+          <label><input type="checkbox" id="include-transcript" checked> 会议记录</label>
+          <label><input type="checkbox" id="include-summary" checked> 前半场摘要</label>
+          <label><input type="checkbox" id="include-intermediate" checked> 快答或研究结果</label>
+          <label><input type="checkbox" id="include-anticipation" checked> 滚动预判</label>
+          <label><input type="checkbox" id="include-history" checked> 合法已播问答历史</label>
+        </fieldset>
+        <div class="actions"><button id="input-save" class="secondary">保存本场材料设置</button><button id="input-restore" class="quiet">恢复默认材料</button></div>
+        <p>保存后下一次新逻辑调用生效，同题重试保持原设置。清空、换场或重启进程后恢复默认。不会增加资料权限；审核、快口和研究服务自己的输入不受这些材料开关控制。</p>
+        <p id="input-message" role="status"></p><p id="input-status"></p>
+      </details>
+      <details><summary>每次真正发出的输入</summary>
+        <button id="load-executions" class="secondary">读取本场调用目录</button><div id="execution-list"></div>
+        <p>选择一次调用后，按保存的实际请求展开；失败、备用和重试分别看。离线夹具没有真实模型调用记录。</p>
+        <div id="execution-detail"></div>
+      </details>
+      <details><summary>本场提示词实验</summary>
+        <p>默认人格和模式来自本地底稿。Langfuse 的 text 模板须包含一次 {{base_system}}，用于补充实验指令。</p>
+        <label for="prompt-role">环节</label><select id="prompt-role"><option value="slow-quick">慢思考</option><option value="slow-deep">深度研究后的改写</option><option value="fast">语音快口</option></select>
+        <label for="prompt-name">Langfuse 提示词名称</label><input id="prompt-name" placeholder="nexus-test">
+        <label for="prompt-kind">选择方式</label><select id="prompt-kind"><option value="version">固定版本号</option><option value="label">测试标签</option></select>
+        <label for="prompt-version">版本号或测试标签</label><input id="prompt-version" placeholder="7 或 test-demo">
+        <div class="actions"><button id="prompt-select" class="secondary">本场使用</button><button id="prompt-restore" class="quiet">本场全部恢复默认</button></div>
+        <p>慢思考在下一次新提问生效，同题重试保持原版本。快口在下一次安全重连生效；恢复默认也遵循这个时点。清空上下文会清除本场选择。</p>
+        <p id="prompt-message" role="status"></p><p id="prompt-status"></p>
+        <details><summary>最近解析结果（实际发出版本以执行快照为准）</summary><pre id="prompt-proof"></pre></details>
+      </details>
+    </section>
+    <section><h2>执行过程</h2><p id="status"></p><ol id="events"></ol></section>
+    <footer>本地测试共享同一场会话。离线模式使用公开夹具；真实模式会将输入发送到配置的模型与语音服务。浏览器播放回执只代表本地播放结束。</footer>
+  </main>
+  <script src="/render-board.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

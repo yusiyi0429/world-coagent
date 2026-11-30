@@ -1,0 +1,35 @@
+{
+  "name": "nexus-fastslow-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "node apps/local/main.mjs",
+    "start:live": "node apps/local/main.mjs --live",
+    "start:feishu": "node apps/feishu/main.mjs",
+    "test": "node --test --test-timeout=20000 test/*.test.mjs",
+    "test:postgres": "node --test --test-timeout=60000 test-integration/postgres.test.mjs",
+    "check": "node scripts/check.mjs",
+    "config:check": "node scripts/config-check.mjs",
+    "release:check": "node scripts/validate-release-env.mjs",
+    "storage:reconcile": "node scripts/reconcile-postgres.mjs",
+    "test:baseline": "node --test --test-timeout=15000 test/baseline/*.test.mjs",
+    "smoke:live": "node scripts/smoke-live.mjs",
+    "smoke:browser": "node scripts/smoke-browser.mjs",
+    "relay:native": "node apps/feishu/relay.mjs native",
+    "relay:roster": "node apps/feishu/relay.mjs roster",
+    "start:watcher": "node apps/feishu/watcher.mjs",
+    "start:after-meeting": "node after-meeting/standalone-worker.mjs"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "ws": "8.22.0"
+  }
+}

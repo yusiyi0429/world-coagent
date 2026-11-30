@@ -1,0 +1,11 @@
+{
+  "name": "@nexus/feishu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@nexus/meeting": "*",
+    "@nexus/session": "*",
+    "@nexus/config": "*"
+  }
+}

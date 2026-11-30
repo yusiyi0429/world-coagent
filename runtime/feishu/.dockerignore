@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.git
+.runtime
+.archify
+node_modules
+**/node_modules
+test
+test-integration
+docs
+*.log
+*.sqlite*
+**/*.key
+**/*.pem
