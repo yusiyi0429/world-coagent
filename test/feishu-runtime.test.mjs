@@ -7,11 +7,13 @@ import { startFeishuRuntime } from '../apps/feishu/runtime.mjs';
 import { BrowserPlayer } from '../apps/local/browser-player.mjs';
 import { TextDialog } from '../apps/local/text-dialog.mjs';
 import { createMockServices, mockSource } from '../apps/local/mock-services.mjs';
+import { createdDrivers } from './fixtures/feishu-memory-driver.mjs';
 
 const CONTROL_TOKEN = 'a'.repeat(64);
 const CAMERA_TOKEN = 'b'.repeat(64);
 const MEETING_NO = '123456789';
 const MEETING_ID = '7000000000000000001';
+const NEXT_MEETING_ID = '7000000000000000002';
 const QUESTION = '测试接口何时交付？';
 
 function fakeWorld() {
@@ -35,12 +37,13 @@ function fakeWorld() {
   };
 }
 
-async function start(t) {
+async function start(t, extraEnv = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'feishu-runtime-'));
   const services = createMockServices();
   const world = fakeWorld();
   const dialogs = [];
   const spoken = [];
+  const microphoneClosed = [];
   const runtime = await startFeishuRuntime({
     env: {
       NEXUS_CONTROL_TOKEN: CONTROL_TOKEN,
@@ -50,6 +53,7 @@ async function start(t) {
       NEXUS_SELF_CHECK: '0',
       NEXUS_CLOSER: '0',
       NEXUS_SENSITIVE_RULES: join(directory, 'no-rules.txt'),
+      ...extraEnv,
     },
     directory,
     port: 0,
@@ -60,7 +64,9 @@ async function start(t) {
         async play({ text }) {
           spoken.push(text);
         },
-        async close() {},
+        async close() {
+          microphoneClosed.push(true);
+        },
       }),
       player: new BrowserPlayer({ broadcast: () => {}, mode: 'mock' }),
       synthesize: services.synthesize,
@@ -87,7 +93,13 @@ async function start(t) {
     });
   const post = (path, body, options = {}) => request(path, { ...options, method: 'POST', body });
   const state = async () => (await request('/state')).json();
-  return { runtime, world, dialogs, spoken, request, post, state };
+  const stops = [];
+  const stop = runtime.agent.stop.bind(runtime.agent);
+  runtime.agent.stop = (reason) => {
+    stops.push(reason);
+    return stop(reason);
+  };
+  return { runtime, world, dialogs, spoken, microphoneClosed, stops, request, post, state };
 }
 
 async function until(check, timeoutMs = 3000) {
@@ -101,6 +113,7 @@ async function until(check, timeoutMs = 3000) {
 
 async function joinMeeting(s) {
   const joined = await (await s.post('/join', { meetingNo: MEETING_NO, title: '周会' })).json();
+  assert.deepEqual(s.stops.splice(0), ['meeting_switched']);
   assert.equal(joined.ok, true);
   const bound = await s.post('/meeting-id', {
     meetingNo: MEETING_NO,
@@ -292,4 +305,185 @@ test('with company access the question is answered from the world through the as
   assert.equal(board.evidence[0].sourceId, mockSource.id);
   const revoked = await s.post('/company-approval', { enabled: false });
   assert.deepEqual(await revoked.json(), { ok: true, companyAccessEnabled: false });
+});
+
+const meetingSnapshot = (status, participants = []) => ({
+  meetingId: MEETING_ID,
+  meetingNo: MEETING_NO,
+  observedAt: Date.now(),
+  meeting: { id: MEETING_ID, meeting_no: MEETING_NO, status, participants },
+});
+
+const activity = (eventId, type, items) => ({
+  event_id: eventId,
+  payload: { meeting: { id: MEETING_ID, meeting_no: MEETING_NO }, activity_event_type: type, [type + '_items']: items },
+});
+
+const chat = (eventId, content) =>
+  activity(eventId, 'chat_received', [{ message_type: 1, content, sender: { id: 'ou_member', user_name: '林知远' } }]);
+
+test('stop silences the agent, closes the microphone and acknowledges', async (t) => {
+  const s = await start(t);
+  const stopped = await s.post('/stop', {});
+  assert.deepEqual(await stopped.json(), { ok: true, companyAccessEnabled: false });
+  assert.deepEqual(s.stops, ['operator_stopped']);
+  assert.equal(s.microphoneClosed.length, 1);
+});
+
+test('meeting-id: a repeated receipt is a no-op, a foreign intent is stale, a replacement starts a new context', async (t) => {
+  const s = await start(t);
+  const joined = await joinMeeting(s);
+  const answered = await ask(s);
+  assert.notEqual(answered.latestAnswer, null);
+  const receipt = { meetingNo: MEETING_NO, meetingId: MEETING_ID, joinIntent: joined.joinIntent };
+  const repeated = await s.post('/meeting-id', receipt);
+  assert.deepEqual(await repeated.json(), { ok: true, companyAccessEnabled: true });
+  assert.notEqual((await s.state()).latestAnswer, null, 'a duplicate receipt keeps the context');
+  const foreign = await s.post('/meeting-id', { ...receipt, joinIntent: 'other' });
+  assert.equal(foreign.status, 409);
+  assert.deepEqual(await foreign.json(), { ok: false, code: 'STALE_BINDING' });
+  const replaced = await s.post('/meeting-id', {
+    ...receipt,
+    meetingId: NEXT_MEETING_ID,
+    replacesMeetingId: MEETING_ID,
+  });
+  assert.equal(replaced.status, 200);
+  const state = await s.state();
+  assert.equal(state.meetingInstanceId, NEXT_MEETING_ID);
+  assert.equal(state.meetingMaterials.meetingInstanceId, NEXT_MEETING_ID);
+  assert.equal(state.latestAnswer, null, 'a new instance starts a new context');
+  assert.deepEqual(s.stops, ['new_meeting_instance']);
+});
+
+test('meeting-id after leaving and rejoining the same instance continues its context', async (t) => {
+  const s = await start(t);
+  const first = await joinMeeting(s);
+  assert.notEqual((await ask(s)).latestAnswer, null);
+  await s.post('/leave', { meetingNo: MEETING_NO, joinIntent: first.joinIntent });
+  const rejoined = await (await s.post('/join', { meetingNo: MEETING_NO })).json();
+  s.stops.length = 0;
+  const bound = await s.post('/meeting-id', {
+    meetingNo: MEETING_NO,
+    meetingId: MEETING_ID,
+    joinIntent: rejoined.joinIntent,
+  });
+  assert.equal(bound.status, 200);
+  const state = await s.state();
+  assert.equal(state.meetingInstanceId, MEETING_ID);
+  assert.notEqual(state.latestAnswer, null, 'a reconnect keeps the context');
+  assert.deepEqual(s.stops, []);
+});
+
+test('join: the same meeting keeps its record, another meeting switches to a new one', async (t) => {
+  const s = await start(t);
+  const first = await joinMeeting(s);
+  const before = await s.state();
+  const again = await (await s.post('/join', { meetingNo: MEETING_NO })).json();
+  assert.notEqual(again.joinIntent, first.joinIntent);
+  assert.equal((await s.state()).meetingId, before.meetingId);
+  assert.deepEqual(s.stops, []);
+  const other = await (await s.post('/join', { meetingNo: '987654321', title: '复盘' })).json();
+  assert.equal(other.ok, true);
+  const state = await s.state();
+  assert.equal(state.meetingNo, '987654321');
+  assert.notEqual(state.meetingId, before.meetingId);
+  assert.equal(state.meetingInstanceId, null);
+  assert.deepEqual(s.stops, ['meeting_switched']);
+});
+
+test('roster: the answer stops only when access goes from open to closed', async (t) => {
+  const s = await start(t);
+  await joinMeeting(s);
+  const outsider = [{ id: 'ou_guest', user_type: 6, status: 1 }];
+  const closed = await s.post('/roster-state', meetingSnapshot(2, outsider));
+  assert.deepEqual(await closed.json(), { ok: true, companyAccessEnabled: false });
+  assert.deepEqual(s.stops, ['outsider_present']);
+  await s.post('/roster-state', meetingSnapshot(2, outsider));
+  assert.deepEqual(s.stops, ['outsider_present'], 'still closed: no second stop');
+  const reopened = await s.post('/roster-state', meetingSnapshot(2, [{ id: 'ou_member', user_type: 1, status: 1 }]));
+  assert.deepEqual(await reopened.json(), { ok: true, companyAccessEnabled: true });
+  assert.equal((await s.post('/roster-state', { ...meetingSnapshot(2), meetingId: NEXT_MEETING_ID })).status, 400);
+});
+
+test('meeting context: a snapshot reaches the materials, history events skip the chat', async (t) => {
+  const s = await start(t);
+  await joinMeeting(s);
+  const epoch = (await s.state()).meetingMaterials.epoch;
+  const ended = await s.post('/meeting-context', meetingSnapshot(1));
+  assert.deepEqual(await ended.json(), { ok: true, companyAccessEnabled: true });
+  assert.equal((await s.state()).meetingMaterials.epoch, epoch + 1, 'an ended meeting resets the materials');
+  const history = await s.post('/meeting-context-events', { meetingId: MEETING_ID, events: [chat('h1', '旧消息')] });
+  assert.equal(history.status, 200);
+  assert.equal((await s.state()).meetingMaterials.chatCount, 0);
+  assert.equal((await s.post('/meeting-context-events', { meetingId: NEXT_MEETING_ID, events: [] })).status, 400);
+});
+
+test('native captions: start, a batch into the transcript and the chat, stop', async (t) => {
+  const s = await start(t);
+  await joinMeeting(s);
+  const started = await (await s.post('/native-start', { meetingId: MEETING_ID, meetingNo: MEETING_NO })).json();
+  assert.equal(started.ok, true);
+  assert.equal(started.companyAccessEnabled, true);
+  assert.equal(Number.isInteger(started.bindingGeneration), true);
+  assert.equal((await s.state()).transcriptInput.mode, 'feishu_native');
+  const now = Date.now();
+  const caption = activity('c1', 'transcript_received', [
+    {
+      sentence_id: 's1',
+      speaker: { id: 'ou_member', user_name: '林知远' },
+      text: '下周发布测试接口',
+      start_time_ms: now - 1000,
+      end_time_ms: now,
+    },
+  ]);
+  const batch = await s.post('/native-events', { meetingId: MEETING_ID, events: [caption, chat('m1', '看文档')] });
+  assert.deepEqual(await batch.json(), { ok: true, companyAccessEnabled: true });
+  let state = await s.state();
+  assert.equal(state.transcriptInput.received > 0, true);
+  assert.equal(
+    state.transcript.some((entry) => entry.text === '下周发布测试接口'),
+    true,
+  );
+  assert.equal(state.meetingMaterials.chatCount, 1);
+  assert.equal((await s.post('/native-events', { meetingId: NEXT_MEETING_ID, events: [] })).status, 400);
+  const stopped = await s.post('/native-stop', { meetingId: MEETING_ID, bindingGeneration: started.bindingGeneration });
+  assert.deepEqual(await stopped.json(), { ok: true, companyAccessEnabled: true });
+  state = await s.state();
+  assert.equal(state.transcriptInput.meetingId, null);
+  assert.equal(state.transcriptInput.mode, 'asr');
+});
+
+test('meeting-id restores the stored session of the same meeting instance', async (t) => {
+  const s = await start(t, {
+    NEXUS_STORAGE_BACKEND: 'postgres',
+    POSTGRES_APP_URL: 'postgres://runtime@127.0.0.1/meetings?sslmode=require',
+    NEXUS_STORAGE_DRIVER_MODULE: new URL('./fixtures/feishu-memory-driver.mjs', import.meta.url).href,
+    NEXUS_OWNER_ID: 'runtime-test',
+    NEXUS_OWNER_EPOCH: '1',
+    NEXUS_POSTGRES_DATABASE: 'meetings',
+    NEXUS_POSTGRES_SCHEMA: 'public',
+  });
+  const before = (await s.state()).meetingId;
+  const restoredId = 'restored-meeting';
+  createdDrivers.at(-1).seedSession({
+    meetingNo: MEETING_NO,
+    instanceId: MEETING_ID,
+    meeting: { id: restoredId, title: '周会', meetingUrl: '', createdAt: Date.now(), contextReset: null },
+    history: [
+      {
+        id: 'restored-1',
+        meetingId: restoredId,
+        type: 'meeting.instance_bound',
+        at: Date.now(),
+        payload: { meetingNo: MEETING_NO, meetingId: MEETING_ID, continued: false },
+        seq: 1,
+      },
+    ],
+  });
+  await joinMeeting(s);
+  const state = await s.state();
+  assert.notEqual(before, restoredId);
+  assert.equal(state.meetingId, restoredId);
+  assert.equal(state.meetingInstanceId, MEETING_ID);
+  assert.deepEqual(s.stops, ['restore_session']);
 });
