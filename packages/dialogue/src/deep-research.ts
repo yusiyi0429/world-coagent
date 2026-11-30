@@ -7,8 +7,8 @@ type TranscriptEntry = Record<string, unknown>;
 type Board = Record<string, unknown>;
 
 export type DeepRecord = {
-  runId?: string;
-  conversationId?: string;
+  runId?: string | null;
+  conversationId?: string | null;
   timing?: unknown;
 };
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { preferCaptions, recentTranscriptText, silenceNote } from '@nexus/knowledge/briefing.ts';
+import type { Source } from '@nexus/knowledge/types.ts';
 
 type TranscriptEntry = Record<string, unknown>;
 
@@ -9,7 +10,7 @@ export type CheckedTurn = {
   body: string;
   spoken?: string;
   startedAt: number;
-  sources?: unknown[];
+  sources?: Source[];
   done?: boolean;
   cancelled?: boolean;
   closed?: string;
@@ -29,7 +30,7 @@ export type AnswerCheck = (input: {
   answerId: string;
   question: string;
   text: string;
-  sources: unknown[];
+  sources: Source[];
   transcript: string;
 }) => Found | Promise<Found>;
 

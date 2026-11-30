@@ -6,6 +6,7 @@ import { MeetingBoard } from '@nexus/dialogue/board.ts';
 import { createAnswerCheck, createCloser, createFactChecker, createSelfCheck } from '@nexus/dialogue/correction.ts';
 import { chatConfig, createChatClient, createDeepThinker } from '@nexus/dialogue/deep-think.ts';
 import { FastSlowAgent } from '@nexus/dialogue/fast-slow.ts';
+import type { FastSlowOptions } from '@nexus/dialogue/fast-slow.ts';
 import { createFastReadiness } from '@nexus/dialogue/fast-readiness.ts';
 import { createInputControls } from '@nexus/dialogue/input-controls.ts';
 import { createTracer as createLangfuseTracer } from '@nexus/observability/langfuse-trace.mjs';
@@ -29,24 +30,24 @@ type Session = {
   append: (type: string, payload: Payload) => unknown;
   recordReasoningTool: (type: string, payload: Payload) => unknown;
   latestTranscript: () => UntypedJs[];
-  messageWindow: () => unknown;
+  messageWindow: NonNullable<FastSlowOptions['messageWindow']>;
   contextEvents: () => UntypedJs[];
 };
 type Sink = Record<string, UntypedJs> | null;
-type Model = ((args: UntypedJs) => UntypedJs) | null;
 
 export type TraceBridge = ReturnType<typeof createTraceBridge>;
 
-export type MeetingModels = {
-  slowBrain: Model;
-  fastReadiness: Model;
-  deepThink?: UntypedJs;
-  visualGen?: Model;
-  summarizeEarlier?: Model;
-  checkAnswer?: Model;
-  selfCheck?: Model;
-  closer?: Model;
-};
+export type MeetingModels = Pick<
+  FastSlowOptions,
+  | 'slowBrain'
+  | 'fastReadiness'
+  | 'deepThink'
+  | 'visualGen'
+  | 'summarizeEarlier'
+  | 'checkAnswer'
+  | 'selfCheck'
+  | 'closer'
+>;
 
 export type SharedControls = {
   managedPrompts: ReturnType<typeof createManagedPrompts>;
@@ -54,14 +55,14 @@ export type SharedControls = {
 };
 
 export type MeetingAdapters = {
-  player: unknown;
-  synthesize: Model;
-  createRealtime: (options: { systemRole?: string }) => unknown;
-  retrieve: (question: string, options?: UntypedJs) => Promise<UntypedJs[]>;
+  player: FastSlowOptions['player'];
+  synthesize: FastSlowOptions['renderReceipt'];
+  createRealtime: FastSlowOptions['createRealtime'];
+  retrieve: FastSlowOptions['retrieve'];
   companyAvailable: () => boolean;
-  revalidateSources: (sources: UntypedJs[], options?: UntypedJs) => Promise<boolean> | boolean;
-  capturePreparedContext: () => unknown;
-  validatePreparedContext: (scope: UntypedJs, sources?: UntypedJs[]) => boolean;
+  revalidateSources: NonNullable<FastSlowOptions['revalidateSources']>;
+  capturePreparedContext: NonNullable<FastSlowOptions['capturePreparedContext']>;
+  validatePreparedContext: NonNullable<FastSlowOptions['validatePreparedContext']>;
 };
 
 export type AssembleMeetingOptions = {
@@ -159,7 +160,7 @@ export function assembleMeeting({
     onBoard: (patch: Payload) => board.set(patch),
     onChat: ({ text, question }: Payload) => board.postChat(text, question),
     onEvent,
-  } as UntypedJs);
+  });
   const authorize = (scope: unknown, sources?: Parameters<FastSlowAgent['canUseAnswer']>[1]) =>
     agent.canUseAnswer({ preparedContext: scope }, sources);
   return {
@@ -364,7 +365,7 @@ export function createMeetingModels(
       checkAnswer,
       selfCheck: selfCheck ? (args: UntypedJs) => (allowed() ? selfCheck(args) : null) : null,
       closer: closer ? (args: UntypedJs) => (allowed() ? closer(args) : null) : null,
-    },
+    } satisfies MeetingModels,
   };
 }
 
