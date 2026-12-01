@@ -1,0 +1,751 @@
+{
+  "split": "held_out",
+  "meetings": [
+    {
+      "id": "held-out-1",
+      "title": "新版小程序发布前同步",
+      "utterances": [
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 0,
+          "endMs": 9216,
+          "text": "好，人齐了，咱们开始吧，今天主要对一下新版小程序发布前的几件事。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 9725,
+          "endMs": 17038,
+          "text": "嗯，先说下进度，iOS那边的包昨天晚上已经提审了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 18029,
+          "endMs": 21897,
+          "text": "安卓的灰度包出来了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 22567,
+          "endMs": 30112,
+          "text": "安卓出来了，就是那个启动白屏的问题，已经修掉了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 31053,
+          "endMs": 36365,
+          "text": "我听运营说客户那边想把发布提前到下周二。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 37363,
+          "endMs": 42617,
+          "text": "要是下周二审核还没过，那就比较麻烦了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 43052,
+          "endMs": 50521,
+          "text": "那这样，发布时间就定下周四上午十点，不提前了。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 50862,
+          "endMs": 57158,
+          "text": "行，那我周三下班前把落地页文案给大家过一遍。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 57479,
+          "endMs": 59479,
+          "text": "嗯，好的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 60251,
+          "endMs": 67617,
+          "text": "不对，我刚才说错了，提审是前天晚上，不是昨天。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 68484,
+          "endMs": 76876,
+          "text": "我觉得可以考虑再加一个新手引导的弹窗，不知道来不来得及。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 77221,
+          "endMs": 82568,
+          "text": "老唐之前说他那边最快周五才能出图。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 83215,
+          "endMs": 89761,
+          "text": "哦，更正一下，设计稿周三就能出，我看错排期表了。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 90686,
+          "endMs": 95989,
+          "text": "好，那新手引导这次先不做，放到下个版本。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 96851,
+          "endMs": 103311,
+          "text": "那个，埋点方案这块我来跟，周二中午前给到数据组。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 103630,
+          "endMs": 108345,
+          "text": "我们先过下一项吧，说说预算。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 109162,
+          "endMs": 116697,
+          "text": "投放预算的审批已经走完了，财务那边昨天回了确认。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 117569,
+          "endMs": 123503,
+          "text": "是不是已经把二十万打到代理商账户了？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 124323,
+          "endMs": 129317,
+          "text": "这个我印象里是要等合同盖完章才打款的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 129854,
+          "endMs": 136319,
+          "text": "合同现在卡在法务那边了，说是有一条违约条款要改。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 137080,
+          "endMs": 143115,
+          "text": "法务那边我去催，今天下午就给你们一个准信。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 143625,
+          "endMs": 146630,
+          "text": "对对对，可以。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 147149,
+          "endMs": 153921,
+          "text": "如果周三合同还没盖章，投放就得往后推几天。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 154612,
+          "endMs": 159593,
+          "text": "嗯，那个就是物料尺寸我们再对一下吧。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 160216,
+          "endMs": 167577,
+          "text": "物料统一按三套尺寸出，横版、竖版和方形，别再加了。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 168168,
+          "endMs": 174856,
+          "text": "客服话术文档已经更新到第三版了，大家可以直接看。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho1_d",
+          "speakerName": "唐亮",
+          "startMs": 175744,
+          "endMs": 180805,
+          "text": "话术里的退款流程要不要再改一下？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_b",
+          "speakerName": "周宏",
+          "startMs": 181352,
+          "endMs": 187108,
+          "text": "退款那段我下周一之前改完，再发群里。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho1_a",
+          "speakerName": "林悦",
+          "startMs": 187819,
+          "endMs": 194138,
+          "text": "可能还得再看看灰度的数据，再决定要不要全量。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho1_c",
+          "speakerName": "何敏",
+          "startMs": 194840,
+          "endMs": 198576,
+          "text": "嗯嗯，就这样吧，辛苦大家。",
+          "label": "none"
+        }
+      ]
+    },
+    {
+      "id": "held-out-2",
+      "title": "十一月签约与回款复盘",
+      "utterances": [
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 0,
+          "endMs": 7647,
+          "text": "各位，我们开始吧，今天对一下十一月的签约和回款情况。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 8315,
+          "endMs": 15757,
+          "text": "我先报个数，十一月实际回款是三百二十万，已经到账了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 16264,
+          "endMs": 21622,
+          "text": "比目标差多少，是不是还差六十万左右？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 21978,
+          "endMs": 30155,
+          "text": "更正一下，目标是三百六十万，所以差四十万，不是六十万。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 30597,
+          "endMs": 36238,
+          "text": "华东那个客户的采购说，他们年底前肯定能付。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_d",
+          "speakerName": "钱雯",
+          "startMs": 37133,
+          "endMs": 45059,
+          "text": "要是他们年底前付不了，咱们这个季度就得多一笔坏账计提。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 45791,
+          "endMs": 52649,
+          "text": "那华东这单先不计提，等到十二月二十号再看。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 53123,
+          "endMs": 59824,
+          "text": "我这周五之前去跑一趟，当面把付款日期落实下来。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho2_e",
+          "speakerName": "陈泽",
+          "startMs": 60399,
+          "endMs": 62646,
+          "text": "嗯，好的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_d",
+          "speakerName": "钱雯",
+          "startMs": 63422,
+          "endMs": 70529,
+          "text": "星辰科技的续约合同昨天已经签回来了，金额是八十八万。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 70963,
+          "endMs": 77349,
+          "text": "我觉得明年可以考虑把续约价格提个百分之五。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 77649,
+          "endMs": 83274,
+          "text": "老孙之前跟我说他有个客户想月底签三年的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 84118,
+          "endMs": 91507,
+          "text": "不是三年，是两年，那个客户只想签两年，我记混了。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho2_e",
+          "speakerName": "陈泽",
+          "startMs": 92109,
+          "endMs": 99420,
+          "text": "新版的合同模板已经通过法务审核了，现在放在共享盘里。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 100076,
+          "endMs": 105137,
+          "text": "折扣审批流程现在是走飞书还是走邮件？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 105642,
+          "endMs": 113147,
+          "text": "我这边的理解是，走飞书审批会快一些，但还没试过。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 113645,
+          "endMs": 122597,
+          "text": "定了，十二月起所有超过九折的单子，必须走飞书审批，不接受邮件。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho2_e",
+          "speakerName": "陈泽",
+          "startMs": 122938,
+          "endMs": 129451,
+          "text": "审批流的模板我周二前配好，发给大家试用。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 130232,
+          "endMs": 136885,
+          "text": "北京那个招标项目，现在卡在对方的预算审批上了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho2_d",
+          "speakerName": "钱雯",
+          "startMs": 137307,
+          "endMs": 145048,
+          "text": "如果预算批不下来，我们是不是就只能放到明年一季度？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 145550,
+          "endMs": 150042,
+          "text": "这个先放一放，我们过下一个议题。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 150661,
+          "endMs": 158063,
+          "text": "那我把应收账款的明细表，下周三前整理好发给你们。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho2_d",
+          "speakerName": "钱雯",
+          "startMs": 158618,
+          "endMs": 165120,
+          "text": "客户成功那边的小李说，有三家客户反馈对账单对不上。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_b",
+          "speakerName": "郑琳",
+          "startMs": 165715,
+          "endMs": 173678,
+          "text": "对账单的问题查到了，是汇率取值的日期错了，系统已经改过来了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 174671,
+          "endMs": 177168,
+          "text": "对对对，那就好。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_d",
+          "speakerName": "钱雯",
+          "startMs": 177871,
+          "endMs": 183960,
+          "text": "那三家客户我来逐个回访，月底前全部对完。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 184889,
+          "endMs": 192471,
+          "text": "嗯，那个就是，我最近在想要不要换一下报价单的格式。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 193453,
+          "endMs": 197998,
+          "text": "报价单格式先不动，年后统一再改。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho2_e",
+          "speakerName": "陈泽",
+          "startMs": 198457,
+          "endMs": 206220,
+          "text": "合同归档可能要多花一点时间，我不太确定能不能下周搞完。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_a",
+          "speakerName": "吴凡",
+          "startMs": 206796,
+          "endMs": 212395,
+          "text": "好，今天就到这，大家有问题群里说。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho2_c",
+          "speakerName": "孙浩",
+          "startMs": 213050,
+          "endMs": 219926,
+          "text": "最后确认一下，周五例会还是在三楼会议室吗？",
+          "label": "none"
+        }
+      ]
+    },
+    {
+      "id": "held-out-3",
+      "title": "订单服务故障复盘",
+      "utterances": [
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 0,
+          "endMs": 6476,
+          "text": "好，我们开始复盘周二晚上那次订单服务的故障。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 7417,
+          "endMs": 13721,
+          "text": "根因已经定位了，是连接池被一个慢查询占满了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 14430,
+          "endMs": 21483,
+          "text": "那个慢查询是不是上周五上线的新报表带出来的？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 22107,
+          "endMs": 28333,
+          "text": "对，应该是那个，我看日志里时间点是对得上的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 29154,
+          "endMs": 36742,
+          "text": "补充纠正一下，不是上周五，是上周四晚上发的版本。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 37654,
+          "endMs": 43125,
+          "text": "监控组的人说他们告警其实十点就发出来了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 43597,
+          "endMs": 50348,
+          "text": "要是告警十点就发了，那我们响应其实晚了二十分钟。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 50683,
+          "endMs": 58427,
+          "text": "我查了一下，告警短信确实发了，但是被分到了过期的值班表里。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 59190,
+          "endMs": 67433,
+          "text": "那值班表这块定一下，以后统一以飞书排班为准，旧表下线。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 67898,
+          "endMs": 72367,
+          "text": "旧表我来下线，周四前处理完。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 72867,
+          "endMs": 74867,
+          "text": "嗯，行。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 75588,
+          "endMs": 82792,
+          "text": "数据库已经加了超时限制，现在单条查询最多跑五秒。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 83734,
+          "endMs": 90302,
+          "text": "我觉得五秒可能有点紧，报表那边会不会超？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 90774,
+          "endMs": 96736,
+          "text": "如果报表超时了，业务方肯定要来找我们。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 97119,
+          "endMs": 105114,
+          "text": "那报表走单独的只读库，主库不再跑这类查询，就这么定。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 105648,
+          "endMs": 112356,
+          "text": "只读库的切换我来做，下周二晚上发布窗口之前搞定。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 113141,
+          "endMs": 117727,
+          "text": "我们先往下，说说恢复过程的时间线。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 118618,
+          "endMs": 124351,
+          "text": "值班同学讲，他当时先重启了两台应用节点。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 124844,
+          "endMs": 132522,
+          "text": "不对，是重启了三台，两台是一开始，第三台是后面补的。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 133153,
+          "endMs": 141267,
+          "text": "恢复大概是十一点四十，订单成功率回到了百分之九十九以上。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 142219,
+          "endMs": 146273,
+          "text": "补偿的那批订单处理完了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 147261,
+          "endMs": 153613,
+          "text": "补偿脚本已经跑完了，一共三百四十二单，全部入账。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 154322,
+          "endMs": 161277,
+          "text": "好，故障等级定为P2，复盘报告按P2的模板写。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 161691,
+          "endMs": 170143,
+          "text": "可能还要把这次的经验同步给支付组，不过我不确定有没有必要。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 170980,
+          "endMs": 176278,
+          "text": "复盘报告我来写，周五中午前发出来。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 176614,
+          "endMs": 180037,
+          "text": "可以，那辛苦了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_b",
+          "speakerName": "高远",
+          "startMs": 180670,
+          "endMs": 186000,
+          "text": "老陈昨天说他们压测环境下周才能恢复。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 186878,
+          "endMs": 193472,
+          "text": "压测环境现在是不可用的，网络组还在改配置。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_ho3_c",
+          "speakerName": "罗静",
+          "startMs": 193882,
+          "endMs": 200951,
+          "text": "如果下周压测做不了，上线计划就得往后顺延了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_ho3_a",
+          "speakerName": "马超",
+          "startMs": 201478,
+          "endMs": 204224,
+          "text": "嗯，那今天先到这儿。",
+          "label": "none"
+        }
+      ]
+    }
+  ]
+}

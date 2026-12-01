@@ -1,0 +1,941 @@
+{
+  "split": "tuning",
+  "meetings": [
+    {
+      "id": "tuning-1",
+      "title": "支付中台周会",
+      "utterances": [
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 0,
+          "endMs": 3500,
+          "text": "好，那我们开始吧，先过一下支付中台这周的进展。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 4000,
+          "endMs": 9000,
+          "text": "接口联调这周已经完成了，测试环境都跑通了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 9500,
+          "endMs": 12000,
+          "text": "压测做了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 12500,
+          "endMs": 17500,
+          "text": "压测还没做，那个，环境周三才能给到我们。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 18000,
+          "endMs": 20000,
+          "text": "嗯嗯。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 20500,
+          "endMs": 26000,
+          "text": "那压测我这边去协调，周三之前我把环境申请下来。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 26500,
+          "endMs": 32000,
+          "text": "如果周三环境还给不到的话，上线是不是就得往后推了？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 32500,
+          "endMs": 37000,
+          "text": "对，所以上线时间我们定在下周二，不再往前提了。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 37500,
+          "endMs": 39000,
+          "text": "好的。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_d",
+          "speakerName": "赵敏",
+          "startMs": 39500,
+          "endMs": 45000,
+          "text": "风控规则那边，老李说他们这周五能把新规则配好。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 45500,
+          "endMs": 49000,
+          "text": "风控是周五吗，还是下周一？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_d",
+          "speakerName": "赵敏",
+          "startMs": 49500,
+          "endMs": 53500,
+          "text": "不对，我刚才说错了，是下周一，不是周五。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 54000,
+          "endMs": 60000,
+          "text": "对账模块的bug昨天晚上已经修复上线了，今天早上对账是平的。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 60500,
+          "endMs": 63000,
+          "text": "挺好，这个辛苦了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 63500,
+          "endMs": 69000,
+          "text": "我觉得退款流程可能也得重新梳理一下，现在有点乱。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 69500,
+          "endMs": 74500,
+          "text": "那退款流程就交给刘洋，下周三之前出一个梳理文档。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 75000,
+          "endMs": 77000,
+          "text": "行，没问题，我来弄。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu1_d",
+          "speakerName": "赵敏",
+          "startMs": 77500,
+          "endMs": 83000,
+          "text": "还有一个，就是银联那边的证书下个月十五号到期。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 83500,
+          "endMs": 88000,
+          "text": "证书续期我来负责，月底前办完。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 88500,
+          "endMs": 94000,
+          "text": "要是证书续期需要法务盖章，提前跟我说一下。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_d",
+          "speakerName": "赵敏",
+          "startMs": 94500,
+          "endMs": 100000,
+          "text": "另外商户入驻的审核现在卡住了，在等合规那边给意见。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 100500,
+          "endMs": 106000,
+          "text": "这个先不等了，我们决定先按旧规则审，合规意见出来再补。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 106500,
+          "endMs": 109000,
+          "text": "那旧规则是哪一版？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_d",
+          "speakerName": "赵敏",
+          "startMs": 109500,
+          "endMs": 113000,
+          "text": "三月份那一版。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 113500,
+          "endMs": 116000,
+          "text": "对对对。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_b",
+          "speakerName": "刘洋",
+          "startMs": 116500,
+          "endMs": 122000,
+          "text": "灰度方案我们这边已经评审通过了，按百分之五开始放量。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu1_c",
+          "speakerName": "王磊",
+          "startMs": 122500,
+          "endMs": 126000,
+          "text": "百分之五会不会太保守了？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 126500,
+          "endMs": 131000,
+          "text": "不会，就按百分之五来，这个就这么定了。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu1_a",
+          "speakerName": "陈静",
+          "startMs": 131500,
+          "endMs": 135000,
+          "text": "好，我们看下一个议题。",
+          "label": "none"
+        }
+      ]
+    },
+    {
+      "id": "tuning-2",
+      "title": "华东大客户季度复盘",
+      "utterances": [
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 0,
+          "endMs": 4000,
+          "text": "今天主要复盘一下华东这几个大客户。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 4500,
+          "endMs": 10500,
+          "text": "恒信那边的合同上周五已经签了，首付款也到账了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 11000,
+          "endMs": 14000,
+          "text": "首付款是多少来着？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 14500,
+          "endMs": 17500,
+          "text": "一百二十万。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 18000,
+          "endMs": 23000,
+          "text": "更正一下，首付是一百万，另外二十万是服务费。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 23500,
+          "endMs": 26000,
+          "text": "啊对，吴芳说得对。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 26500,
+          "endMs": 32000,
+          "text": "华润那单呢，上次说月底能定，现在什么情况？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_d",
+          "speakerName": "郑强",
+          "startMs": 32500,
+          "endMs": 38500,
+          "text": "华润现在进入采购流程了，技术评分我们排第一。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu2_d",
+          "speakerName": "郑强",
+          "startMs": 39000,
+          "endMs": 45000,
+          "text": "他们采购说可能要到下个月中旬才出结果。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 45500,
+          "endMs": 51000,
+          "text": "那报价这块我们不再降了，就守住现在这个价。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 51500,
+          "endMs": 53000,
+          "text": "嗯，同意。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_d",
+          "speakerName": "郑强",
+          "startMs": 53500,
+          "endMs": 59000,
+          "text": "我下周一约华润的采购总监吃个饭，把服务条款再过一遍。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 59500,
+          "endMs": 64500,
+          "text": "要不要把售后的人也带上？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 65000,
+          "endMs": 69500,
+          "text": "带上吧，售后那边周凯你去叫一下。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 70000,
+          "endMs": 76000,
+          "text": "回款这块，三季度的应收现在收回来百分之八十二了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 76500,
+          "endMs": 80000,
+          "text": "剩下的主要是哪几家？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 80500,
+          "endMs": 86500,
+          "text": "主要是新元和东方，新元说他们财务换人了，要晚两周。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 87000,
+          "endMs": 93000,
+          "text": "新元的催款吴芳你盯一下，每周跟我同步一次。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 93500,
+          "endMs": 95000,
+          "text": "好的收到。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_d",
+          "speakerName": "郑强",
+          "startMs": 95500,
+          "endMs": 101000,
+          "text": "东方那边其实已经付了，昨天下午到的账，系统还没更新。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 101500,
+          "endMs": 106500,
+          "text": "假如东方下季度续约的话，我们是不是可以给个打包价？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 107000,
+          "endMs": 113000,
+          "text": "打包价原则上可以，但是最低不能低于八五折，这个作为规则定下来。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 113500,
+          "endMs": 116000,
+          "text": "明白。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_d",
+          "speakerName": "郑强",
+          "startMs": 116500,
+          "endMs": 121500,
+          "text": "我觉得八五折有点紧，可以再讨论一下。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 122000,
+          "endMs": 127000,
+          "text": "不讨论了，就八五折，特殊情况单独报给我审批。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu2_c",
+          "speakerName": "吴芳",
+          "startMs": 127500,
+          "endMs": 133000,
+          "text": "刚才说新元晚两周，我记错了，他们说的是晚三周。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu2_b",
+          "speakerName": "周凯",
+          "startMs": 133500,
+          "endMs": 139000,
+          "text": "季度复盘的材料我今天下班前整理好发群里。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu2_a",
+          "speakerName": "孙丽",
+          "startMs": 139500,
+          "endMs": 142000,
+          "text": "行，那今天就到这。",
+          "label": "none"
+        }
+      ]
+    },
+    {
+      "id": "tuning-3",
+      "title": "数据平台迁移评审",
+      "utterances": [
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 0,
+          "endMs": 4500,
+          "text": "这次主要评审一下数据平台迁到新集群的方案。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 5000,
+          "endMs": 11000,
+          "text": "离线任务我们已经迁了六成，剩下的主要是报表相关的。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 11500,
+          "endMs": 15500,
+          "text": "报表那些任务依赖老的调度系统吧？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 16000,
+          "endMs": 21000,
+          "text": "对，所以报表那部分现在暂停了，等调度系统升级。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 21500,
+          "endMs": 27500,
+          "text": "调度系统升级马超你来牵头，这周四给一个排期。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 28000,
+          "endMs": 30000,
+          "text": "可以，周四给。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 30500,
+          "endMs": 36500,
+          "text": "实时链路那边，Flink作业昨天全部切到新集群了，延迟降到两秒以内。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 37000,
+          "endMs": 40000,
+          "text": "两秒是P99吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 40500,
+          "endMs": 45000,
+          "text": "不是，我说错了，两秒是平均，P99是五秒左右。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 45500,
+          "endMs": 51000,
+          "text": "要是P99五秒的话，风控那边可能接受不了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 51500,
+          "endMs": 57500,
+          "text": "风控链路先不迁，保留在老集群，这个结论定一下。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 58000,
+          "endMs": 59500,
+          "text": "嗯，好。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 60000,
+          "endMs": 65500,
+          "text": "他们风控的人上次说，最好别动他们的链路。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 66000,
+          "endMs": 72000,
+          "text": "存储这块，老集群的HDFS现在用到百分之九十一了，有点危险。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 72500,
+          "endMs": 76000,
+          "text": "能先清一部分冷数据吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 76500,
+          "endMs": 81500,
+          "text": "可以，冷数据清理我明天开始做，周五之前清完。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 82000,
+          "endMs": 87500,
+          "text": "清理之前最好备份一下，万一有人还要查历史数据呢。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 88000,
+          "endMs": 93500,
+          "text": "那就这样，清理前统一归档到对象存储，归档保留一年。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 94000,
+          "endMs": 97000,
+          "text": "对象存储的预算批了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 97500,
+          "endMs": 102000,
+          "text": "预算上周已经批下来了，二十万。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 102500,
+          "endMs": 107000,
+          "text": "我记得批的是十五万吧？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 107500,
+          "endMs": 111500,
+          "text": "哦对，纠正一下，是十五万，二十万是申请的数。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu3_b",
+          "speakerName": "林晓",
+          "startMs": 112000,
+          "endMs": 116500,
+          "text": "那个，我们可能考虑下个月把权限系统也一起迁了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 117000,
+          "endMs": 122500,
+          "text": "权限系统这次不迁，放到下个季度，范围就到这里。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 123000,
+          "endMs": 128500,
+          "text": "迁移手册我来写，下周二之前放到知识库里。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu3_c",
+          "speakerName": "马超",
+          "startMs": 129000,
+          "endMs": 130500,
+          "text": "嗯嗯好。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 131000,
+          "endMs": 135000,
+          "text": "监控大盘现在能看到新集群的指标了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu3_d",
+          "speakerName": "何雪",
+          "startMs": 135500,
+          "endMs": 140000,
+          "text": "能看到了，昨天刚接进去。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu3_a",
+          "speakerName": "黄涛",
+          "startMs": 140500,
+          "endMs": 143500,
+          "text": "好，那今天先这样。",
+          "label": "none"
+        }
+      ]
+    },
+    {
+      "id": "tuning-4",
+      "title": "招聘与组织周例会",
+      "utterances": [
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 0,
+          "endMs": 4000,
+          "text": "我们过一下招聘和组织这边的事。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 4500,
+          "endMs": 10500,
+          "text": "前端高级的岗位上周发了offer，候选人已经接了，十号入职。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 11000,
+          "endMs": 13500,
+          "text": "十号是周几？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 14000,
+          "endMs": 18500,
+          "text": "周一，哦不对，十号是周二，我看错日历了。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 19000,
+          "endMs": 25000,
+          "text": "算法那个岗位面了八个人，目前还没有合适的。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 25500,
+          "endMs": 31500,
+          "text": "算法岗的要求是不是太高了，要不要放宽一点？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 32000,
+          "endMs": 37500,
+          "text": "我觉得可以把年限要求从五年降到三年。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 38000,
+          "endMs": 43000,
+          "text": "行，那就降到三年，JD今天就改。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 43500,
+          "endMs": 47500,
+          "text": "JD我来改，下午发出去。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu4_d",
+          "speakerName": "罗婷",
+          "startMs": 48000,
+          "endMs": 54000,
+          "text": "绩效系统那边，供应商说他们下周三能交付第一版。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 54500,
+          "endMs": 59500,
+          "text": "要是下周三交不了，我们季度绩效就只能先用表格了。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_d",
+          "speakerName": "罗婷",
+          "startMs": 60000,
+          "endMs": 65500,
+          "text": "我会每天跟供应商对一次进度，有风险第一时间报出来。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 66000,
+          "endMs": 72000,
+          "text": "新员工培训的课程上周已经录完了，现在在剪辑。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 72500,
+          "endMs": 74000,
+          "text": "嗯。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 74500,
+          "endMs": 80500,
+          "text": "培训以后统一线上做，线下的那个集中培训取消掉。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu4_d",
+          "speakerName": "罗婷",
+          "startMs": 81000,
+          "endMs": 85500,
+          "text": "那线下场地的合同要不要提前解约？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 86000,
+          "endMs": 90500,
+          "text": "解约的事罗婷你跟行政对一下，周五前给我结论。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 91000,
+          "endMs": 97000,
+          "text": "另外我们组的小李下个月要调到产品部了，交接已经开始了。",
+          "label": "status_change"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 97500,
+          "endMs": 101000,
+          "text": "小李调岗的事产品部那边知道了吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 101500,
+          "endMs": 106000,
+          "text": "他们老板说已经同意了，就等HR走流程。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 106500,
+          "endMs": 111500,
+          "text": "调岗流程我这周内走完。",
+          "label": "commitment"
+        },
+        {
+          "speakerId": "ou_tu4_d",
+          "speakerName": "罗婷",
+          "startMs": 112000,
+          "endMs": 117500,
+          "text": "年会的预算是不是还按去年的标准？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 118000,
+          "endMs": 123500,
+          "text": "年会预算比去年减两成，这个已经跟老板确认过了。",
+          "label": "decision"
+        },
+        {
+          "speakerId": "ou_tu4_d",
+          "speakerName": "罗婷",
+          "startMs": 124000,
+          "endMs": 125500,
+          "text": "好的明白。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 126000,
+          "endMs": 131000,
+          "text": "刚才说培训课程录完了，其实还差最后两节，我说得不准确。",
+          "label": "correction"
+        },
+        {
+          "speakerId": "ou_tu4_c",
+          "speakerName": "高峰",
+          "startMs": 131500,
+          "endMs": 135500,
+          "text": "那下周能剪完吗？",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_b",
+          "speakerName": "徐慧",
+          "startMs": 136000,
+          "endMs": 140000,
+          "text": "应该能，大概下周三。",
+          "label": "none"
+        },
+        {
+          "speakerId": "ou_tu4_a",
+          "speakerName": "杨帆",
+          "startMs": 140500,
+          "endMs": 143000,
+          "text": "好，今天就到这里，散会。",
+          "label": "none"
+        }
+      ]
+    }
+  ]
+}
