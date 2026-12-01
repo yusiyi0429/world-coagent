@@ -16,7 +16,9 @@
 
 回流 `completed` 后，用会中读取 world 的只读身份（`MEETING_WORLD_READ_TOKEN`）按会中的读法再读一次：Task 的最新状态快照或未撤回的记录事件里出现这条事实的原值，`worldReturn.nextMeetingReadback` 记为 `readable`，否则 `not_readable`；没有只读身份或没有已完成的事实时为 `not_verified`。只在回流完成那一轮读一次，之后不重读。
 
-每场会在 watch 的 `payload.metrics` 记四个计数，并随每轮进度日志 `after_worker.progress` 输出：`itemsNoted`（纪要事项数）、`candidatesFormed`（回流候选数）、`factsPlaced`（回流 `completed` 数）、`handedToPerson`（`needs_person` 或 `needs_governance` 数）。纪要就绪时记前两项，每次回流结果落盘时四项一起更新。
+会中线索（`claim.clue_noted` 事件，见 `packages/claims/src/meeting-clues.ts`）只是复核的起点。worker 按会议实例读取（SQLite 事件库扫描进 `meeting_clues`，或 Postgres 来源的 `clues` 查询，每场最多 500 条），在生成纪要的同一步用正式逐字稿复核：发言段 `[at, 下一段 at)` 与字幕时间重叠（两侧各放宽 30 秒时钟偏差），字幕的字二元组至少 60% 出现在该段原文里，该段说话人已核实且与线索相同，最佳匹配唯一。不满足的记入 job 的 `clues`，状态 `unverified` 并写明原因（`meeting_mismatch`、`no_turn_in_window`、`text_mismatch`、`speaker_mismatch`、`ambiguous_turn`），不进入候选。通过的线索按正式发言段生成事项：摘要、取值和原话都是该段原文，不用字幕文字；对象按上文的标题规则对齐；状态变化标 fact，决定、承诺、纠正标 decision，字段 `state/current_state`；再走同一套候选规则，`origin` 记为 `in_meeting`。与纪要候选 ID 相同的不重复提交。60% 的依据：标注集里同场其他发言的最高包含率 0.50，随机替换 10% 的字后 90% 以上仍不低于 0.6；真实字幕与正式逐字稿的差异尚未实测。
+
+每场会在 watch 的 `payload.metrics` 记计数，并随每轮进度日志 `after_worker.progress` 输出：`itemsNoted`（纪要事项数加会中线索数）、`cluesNoted`（会中线索数）、`cluesVerified`（复核通过的线索数）、`candidatesFormed`（回流候选数）、`factsPlaced`（回流 `completed` 数）、`handedToPerson`（`needs_person` 或 `needs_governance` 数）。纪要就绪时记前四项，每次回流结果落盘时一起更新。
 
 ## 本地验证
 
