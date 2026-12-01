@@ -16,6 +16,28 @@ function words(value) {
     ...[...value.matchAll(/(?=([\u3400-\u9fff]{2}))/g)].map((m) => m[1]),
   ]);
 }
+const OMITTED_READS = 3;
+function companySource(material, question, fields) {
+  const contentDigest = digest(JSON.stringify(material));
+  return {
+    id: material.ref + '#company-context/' + contentDigest.slice(0, 16),
+    objectId: material.object_id,
+    objectVersion: material.version,
+    revisionId: material.revision_id,
+    title: material.title,
+    origin: 'world_context',
+    contextKind: 'company',
+    classification: 'recorded_context',
+    text: JSON.stringify(material),
+    contentDigest,
+    contextQuestion: question,
+    contractVersion: 'tkos.world/0.3',
+    lifecycle: material.lifecycle,
+    formal: material.formal,
+    responsible: material.responsible,
+    ...fields,
+  };
+}
 const score = (query, value) => {
   const known = words(value);
   return [...words(query)].filter((x) => known.has(x)).length;
@@ -102,32 +124,32 @@ export class WorldReader {
           material.ref !== material.object_id + '@' + material.version
         )
           throw Error('公司材料对象或版本无法核验');
-        const contentDigest = digest(JSON.stringify(material));
-        candidates.push({
-          id: material.ref + '#company-context/' + contentDigest.slice(0, 16),
-          objectId: material.object_id,
-          objectVersion: material.version,
-          revisionId: material.revision_id,
-          title: material.title,
-          origin: 'world_context',
-          contextKind: 'company',
-          classification: 'recorded_context',
-          text: JSON.stringify(material),
-          contentDigest,
-          contextQuestion: question,
-          companyRequest: query,
-          scopeId,
-          retrievedAt: pack.observed_at,
-          contractVersion: 'tkos.world/0.3',
-          lifecycle: material.lifecycle,
-          formal: material.formal,
-          responsible: material.responsible,
-        });
+        candidates.push(
+          companySource(material, question, { companyRequest: query, scopeId, retrievedAt: pack.observed_at }),
+        );
       }
       cursor = pack.retrieval.next_cursor;
       if (cursor && pages === 10)
         throw Object.assign(Error('公司全局资料超过读取上限，尚未读完整'), { code: 'WORLD_COMPANY_CONTEXT_TOO_LARGE' });
     } while (cursor);
+    const companyRead = {
+        since: new Date(this.clock() - request.recent_days * 86400000).toISOString(),
+        events: request.max_events_per_object,
+      },
+      omitted = [
+        ...new Set(
+          gaps
+            .filter((g) => g.reason === 'character_budget')
+            .flatMap((g) => g.omitted_refs || [])
+            .map((ref) => String(ref).split('@')[0]),
+        ),
+      ].slice(0, OMITTED_READS);
+    const read = await Promise.all(omitted.map((id) => this.companyObjectMaterial(id, companyRead, signal)));
+    candidates.push(
+      ...read.map((material) =>
+        companySource(material, question, { companyRead, scopeId, retrievedAt: new Date(this.clock()).toISOString() }),
+      ),
+    );
     candidates.sort((a, b) => score(question, b.text + ' ' + b.title) - score(question, a.text + ' ' + a.title));
     const selected = [];
     let chars = 0;
@@ -147,9 +169,32 @@ export class WorldReader {
       candidates.length +
       '项正文；事件限最近30天每对象最新5条。' +
       (selected.length < candidates.length ? '其余正文未进入本次模型材料。' : '') +
+      (read.length ? '其中' + read.length + '项超出公司取材篇幅，改读对象头与最近事件，不含正文块与快照。' : '') +
       (gaps.length ? '已知缺口：' + [...new Set(gaps.map((g) => g.reason))].join('、') + '。' : '') +
       '不含未读取的外部资料。按日期及原始会议来源核对归属；无法对应具体会议时，只作为相关历史记录。快照按as_of解释且未经确认。';
     return selected.map((source) => ({ ...source, coverageNote: coverage }));
+  }
+  async companyObjectMaterial(objectId, { since, events: limit }, signal) {
+    const [object, events] = await Promise.all([this.object(objectId, signal), this.events(objectId, signal)]);
+    const b = object.business;
+    if (!b || b.object_id !== objectId || !Number.isInteger(b.version) || typeof b.revision_id !== 'string')
+      throw Error('公司材料对象或版本无法核验');
+    return {
+      ref: b.object_id + '@' + b.version,
+      object_id: b.object_id,
+      version: b.version,
+      revision_id: b.revision_id,
+      object_type: b.object_type,
+      title: b.title,
+      domain_id: b.domain_id,
+      responsible: object.identity?.responsible,
+      lifecycle: object.records?.lifecycle,
+      formal: b.formal,
+      events: (events.events || [])
+        .filter((e) => Date.parse(e.occurred_at) >= Date.parse(since))
+        .slice(-limit)
+        .map((e) => ({ ref: 'event:' + e.event_id, ...e })),
+    };
   }
   async namedInCompanyContext(question, signal) {
     try {
@@ -340,7 +385,16 @@ export class WorldReader {
   async revalidate(sources, { signal } = {}) {
     const company = sources.filter((s) => s.contextKind === 'company'),
       packs = new Map();
-    for (const source of company) {
+    const reread = await Promise.all(
+      company
+        .filter((s) => s.companyRead)
+        .map(async (s) => {
+          const material = await this.companyObjectMaterial(s.objectId, s.companyRead, signal);
+          return digest(JSON.stringify(material)) === s.contentDigest;
+        }),
+    );
+    if (!reread.every(Boolean)) return false;
+    for (const source of company.filter((s) => !s.companyRead)) {
       const key = JSON.stringify(source.companyRequest);
       if (!packs.has(key)) packs.set(key, await getCompanyContext(this.client, source.companyRequest, signal));
       const pack = packs.get(key),
