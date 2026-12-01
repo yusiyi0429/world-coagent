@@ -46,6 +46,9 @@ type Candidate = {
   id: string;
   at: number;
   speaker: string;
+  speakerId?: string;
+  startMs?: number;
+  endMs?: number;
   utterance: string;
   cues: string[];
   turn?: number;
@@ -661,7 +664,19 @@ export class MeetingCorrector {
     } catch {}
   }
   // One finished caption sentence.
-  onUtterance(entry: { final?: boolean; text?: unknown; participantName?: unknown } | null | undefined) {
+  onUtterance(
+    entry:
+      | {
+          final?: boolean;
+          text?: unknown;
+          participantName?: unknown;
+          participantId?: unknown;
+          startMs?: number;
+          endMs?: number;
+        }
+      | null
+      | undefined,
+  ) {
     if (entry?.final === false || !entry?.text) return;
     const text = String(entry.text).trim(),
       speaker = String(entry.participantName || '');
@@ -676,6 +691,9 @@ export class MeetingCorrector {
       id: randomUUID(),
       turn,
       speaker,
+      ...(entry.participantId == null
+        ? {}
+        : { speakerId: String(entry.participantId), startMs: entry.startMs, endMs: entry.endMs }),
       utterance: text,
       cues,
       at: this.clock(),
