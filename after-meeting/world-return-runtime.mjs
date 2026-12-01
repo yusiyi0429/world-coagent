@@ -90,8 +90,15 @@ export async function meetingReadback(results, candidates, readFact, { signal } 
 
 export function meetingMetrics(job, worldReturn) {
   const results = worldReturn?.results || [];
+  const clues = job?.payload.clues || [];
+  const minutesItems = (job?.payload.minutes?.draft.topics || []).reduce(
+    (count, topic) => count + topic.items.length,
+    0,
+  );
   return {
-    itemsNoted: (job?.payload.minutes?.draft.topics || []).reduce((count, topic) => count + topic.items.length, 0),
+    itemsNoted: minutesItems + clues.length,
+    cluesNoted: clues.length,
+    cluesVerified: clues.filter((clue) => clue.status === 'verified').length,
     candidatesFormed: (job?.payload.worldCandidates || []).length,
     factsPlaced: results.filter((result) => result.status === 'completed').length,
     handedToPerson: results.filter((result) => ['needs_person', 'needs_governance'].includes(result.status)).length,

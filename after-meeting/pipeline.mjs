@@ -3,6 +3,8 @@ import { digest } from './queue.mjs';
 import { validateSources } from './contracts.mjs';
 import { assertOfficialMinutesCoverage, generateMinutesDraft, renderMinutesDraftXml } from './minutes-draft.mjs';
 import { normalizeWorldCandidates } from '@nexus/claims/world-candidates.ts';
+import { clueCandidates, verifyClues } from '@nexus/claims/clue-verification.ts';
+import { associateMeetingItems } from './object-association.mjs';
 const safeCode = (e) =>
   typeof e?.code === 'string' && /^[A-Z0-9_:-]{1,100}$/.test(e.code) ? e.code : 'ADAPTER_FAILED';
 const permission = (code) => /PERMISSION|SCOPE|AUTH_REQUIRED/.test(code);
@@ -91,8 +93,9 @@ export async function runAfterMeetingStep(
           }),
         );
         assertOfficialMinutesCoverage(minutesDraft);
+        data.clues = verifyClues({ meeting: data.meeting, sources: data.sources, clues: adapters.clues || [] });
         if (adapters.world?.returnEnabled === true) {
-          data.worldCandidates = normalizeWorldCandidates({
+          const minutesCandidates = normalizeWorldCandidates({
             meeting: data.meeting,
             sources: data.sources,
             selector: selected,
@@ -101,6 +104,16 @@ export async function runAfterMeetingStep(
             objectCandidates: adapters.minutes.objectCandidates || [],
             redact: adapters.minutes.redact,
           });
+          const itemIds = new Set(minutesCandidates.map((candidate) => candidate.item.item_id));
+          const verifiedClueCandidates = clueCandidates({
+            meeting: data.meeting,
+            sources: data.sources,
+            verifications: data.clues,
+            objectCandidates: adapters.minutes.objectCandidates || [],
+            redact: adapters.minutes.redact,
+            associate: associateMeetingItems,
+          }).filter((candidate) => !itemIds.has(candidate.item.item_id) && itemIds.add(candidate.item.item_id));
+          data.worldCandidates = [...minutesCandidates, ...verifiedClueCandidates];
           data.worldCandidateContract = 'nexus-world-candidates/0.1';
         }
         data.minutes = {

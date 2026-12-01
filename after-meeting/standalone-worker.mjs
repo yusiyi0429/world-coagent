@@ -21,9 +21,11 @@ import { createWikiPublicationAdapter } from './wiki-publication.mjs';
 import { resolveWikiTarget } from './wiki-publication.mjs';
 import { ModelGuard, loadSensitiveRules } from '@nexus/dialogue/redaction.ts';
 import { createMinutesNotificationAdapter, notifyPublishedMinutes } from './minutes-notification.mjs';
+import { CLUE_EVENT, parseClue } from '@nexus/claims/meeting-clues.ts';
 
 const fail = (code) => Object.assign(Error(code), { code });
 const valid = (id) => /^\d{15,22}$/u.test(id || '');
+const MAX_CLUES_PER_MEETING = 500;
 // Dedicated queue only. The event DB is opened read-only; the meeting client is never imported.
 export function createStandaloneWorker({
   queue,
@@ -91,6 +93,25 @@ export function createStandaloneWorker({
   queue.db.exec(
     'CREATE TABLE IF NOT EXISTS meeting_object_anchors (meeting_id TEXT PRIMARY KEY,payload TEXT NOT NULL)',
   );
+  queue.db.exec(
+    'CREATE TABLE IF NOT EXISTS meeting_clues (meeting_id TEXT NOT NULL,clue_id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY (meeting_id,clue_id))',
+  );
+  const readClues = (id) =>
+    queue.db
+      .prepare('SELECT payload FROM meeting_clues WHERE meeting_id=? ORDER BY rowid LIMIT ?')
+      .all(id, MAX_CLUES_PER_MEETING)
+      .map((row) => JSON.parse(row.payload));
+  const meetingClues = async (meetingId, signal) => {
+    if (!postgresEvents) return readClues(meetingId);
+    try {
+      const rows = await postgresEvents.clues({ meetingId, limit: MAX_CLUES_PER_MEETING, signal });
+      const clues = rows.map(parseClue).filter((clue) => clue?.meetingId === meetingId);
+      return [...new Map(clues.map((clue) => [clue.id, clue])).values()];
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return [];
+    }
+  };
   const readAnchors = (id) =>
     JSON.parse(
       queue.db.prepare('SELECT payload FROM meeting_object_anchors WHERE meeting_id=?').get(id)?.payload || '[]',
@@ -128,6 +149,7 @@ export function createStandaloneWorker({
             packet.objectReview = [{ code: 'OBJECT_READER_UNAVAILABLE' }];
           }
         }
+        packet.clues = await meetingClues(packet.meeting.id, args[1]?.signal);
         observed.set(packet.meeting.id, packet);
       }
       return packet;
@@ -202,6 +224,19 @@ export function createStandaloneWorker({
             queue.db
               .prepare('INSERT OR REPLACE INTO meeting_object_anchors VALUES (?,?)')
               .run(p.meetingId, JSON.stringify(p.anchors.slice(0, 30)));
+        }
+        if (row.type === CLUE_EVENT) {
+          let raw;
+          try {
+            raw = JSON.parse(row.payload);
+          } catch {
+            throw fail('STANDALONE_EVENT_PAYLOAD_INVALID');
+          }
+          const clue = parseClue(raw);
+          if (clue && ids().includes(clue.meetingId))
+            queue.db
+              .prepare('INSERT OR IGNORE INTO meeting_clues VALUES (?,?,?)')
+              .run(clue.meetingId, clue.id, JSON.stringify(clue));
         }
         set('event_cursor', row.seq);
       }

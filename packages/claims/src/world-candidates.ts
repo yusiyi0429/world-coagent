@@ -49,7 +49,10 @@ export type ClaimItem = {
   operation?: ClaimOperation;
 };
 
+export type ClaimOrigin = 'in_meeting' | 'after_meeting';
+
 export type Claim = {
+  origin: ClaimOrigin;
   status: 'ready' | 'needs_clarification';
   pending: PendingReason[];
   handler: { role: HandlerRole; notified: false };
@@ -131,6 +134,7 @@ export type WorldCandidateInput = {
   };
   objectCandidates?: ObjectCandidate[];
   redact?: (text: string) => string;
+  origin?: ClaimOrigin;
 };
 
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}$/u;
@@ -157,6 +161,7 @@ export function normalizeWorldCandidates({
   association,
   objectCandidates = [],
   redact,
+  origin = 'after_meeting',
 }: WorldCandidateInput): Claim[] {
   const candidates: Claim[] = [];
   for (const [topicIndex, topic] of (selector?.topics || []).entries())
@@ -301,6 +306,7 @@ export function normalizeWorldCandidates({
             ? 'responsible_authority'
             : 'source_author';
       candidates.push({
+        origin,
         status: pending.length ? 'needs_clarification' : 'ready',
         pending: [...new Set(pending)],
         handler: { role: handler, notified: false },

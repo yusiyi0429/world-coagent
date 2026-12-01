@@ -86,6 +86,41 @@ const RULES: Rule[] = [
   },
 ];
 
+const CLUE_KINDS = new Set<unknown>(['decision', 'commitment', 'status_change', 'correction']);
+
+export function parseClue(raw: unknown): Clue | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const isText = (value: unknown, maxChars: number) =>
+    typeof value === 'string' && value.length > 0 && value.length <= maxChars;
+  if (
+    !isText(row.id, 100) ||
+    !CLUE_KINDS.has(row.kind) ||
+    !isText(row.meetingId, 100) ||
+    !isText(row.speakerId, 200) ||
+    typeof row.speakerName !== 'string' ||
+    !isText(row.quote, MAX_QUOTE_CHARS) ||
+    !Number.isFinite(row.startMs) ||
+    !Number.isFinite(row.endMs) ||
+    (row.endMs as number) < (row.startMs as number) ||
+    row.origin !== 'in_meeting' ||
+    !isText(row.basis, 100)
+  )
+    return null;
+  return {
+    id: row.id as string,
+    kind: row.kind as ClueKind,
+    meetingId: row.meetingId as string,
+    speakerId: row.speakerId as string,
+    speakerName: (row.speakerName as string).slice(0, 120),
+    quote: row.quote as string,
+    startMs: row.startMs as number,
+    endMs: row.endMs as number,
+    origin: 'in_meeting',
+    basis: row.basis as string,
+  };
+}
+
 export function detectClue(meetingId: string, entry: CaptionEntry): Clue | null {
   if (entry.final === false) return null;
   const quote = String(entry.text ?? '').trim();

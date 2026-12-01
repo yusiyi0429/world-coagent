@@ -62,6 +62,17 @@ export function createPostgresAfterMeetingSource({ connectionString, accountId, 
       const anchors = rows[0]?.anchors;
       return Array.isArray(anchors) ? anchors.slice(0, 30) : [];
     },
+    async clues({ meetingId, limit, signal }) {
+      signal?.throwIfAborted();
+      const { rows } = await pool.query(
+        `SELECT e.payload AS clue FROM events e JOIN meetings m ON m.id=e.meeting_id
+         WHERE m.account_id=$1 AND m.platform='feishu' AND e.type='claim.clue_noted'
+           AND e.payload->>'meetingId'=$2 ORDER BY e.created_at, e.seq LIMIT $3`,
+        [accountId, meetingId, limit],
+      );
+      signal?.throwIfAborted();
+      return rows.map((row) => row.clue);
+    },
     close: () => pool.end(),
   };
 }

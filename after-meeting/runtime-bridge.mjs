@@ -91,6 +91,7 @@ export function createAfterMeetingRuntime({
         }),
     },
     world: { returnEnabled: forWorld },
+    clues: packet.clues || [],
   });
   const advanceJob = async (jobKey, adapters, signal) => {
     for (let i = 0; i < 5; i++) {

@@ -184,6 +184,8 @@ test('a meeting statement about a granted Task returns to world and answers a la
   assert.deepEqual(worldResult.nextMeetingReadback, { status: 'readable' });
   assert.deepEqual(worker.status(meeting.id).payload.metrics, {
     itemsNoted: 1,
+    cluesNoted: 0,
+    cluesVerified: 0,
     candidatesFormed: 1,
     factsPlaced: 1,
     handedToPerson: 0,
