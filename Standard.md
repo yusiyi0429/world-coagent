@@ -39,7 +39,7 @@ Node 直接运行源码，`.ts` 由 Node 的类型擦除执行，不需要编译
 - 外部适配模块负责 HTTP、WebSocket、模型、语音、本体、飞书与数据库协议，以及外部字段到内部对象的转换和边界校验。
 - 运行入口负责读取配置、装配依赖、启动及关闭资源。模块导入不自动发起业务请求或加入会议。
 - 新模块放在实际使用它的服务目录内，按业务职责命名。跨服务共享逻辑前先核实语义和生命周期一致，不为目录对称迁移代码。
-- 包之间只按以下方向依赖，`npm run check` 拦截反向导入：`meeting` → `dialogue`、`observability`、`session`；`dialogue` → `knowledge`、`observability`、`session`；`knowledge` → `world`；`feishu` → `knowledge`、`session`；`session`、`claims` → `world`；`observability`、`world`、`config` 不依赖其他包。`apps/`、`after-meeting/`、`scripts/`、测试可以依赖任何包，包不依赖它们。
+- 包之间只按以下方向依赖，`npm run check` 拦截反向导入：`meeting` → `claims`、`dialogue`、`observability`、`session`；`dialogue` → `knowledge`、`observability`、`session`；`knowledge` → `world`；`feishu` → `knowledge`、`session`；`session`、`claims` → `world`；`observability`、`world`、`config` 不依赖其他包。`apps/`、`after-meeting/`、`scripts/`、测试可以依赖任何包，包不依赖它们。
 - 修改模块接口时检索所有调用方，同步更新测试和夹具；替代实现确认无调用后删除。
 - 外部协议字段、错误码和状态取值以实际调用方及测试为准。HTTP 状态映射留在 HTTP 边界，不把供应商字段扩散成业务规则。
 

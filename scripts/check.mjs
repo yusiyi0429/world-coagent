@@ -67,7 +67,7 @@ for (const cycle of cycles) {
   console.error('Import cycle: ' + cycle.map((path) => path.slice(root.length + 1)).join(' -> '));
 }
 const packageDependencies = {
-  meeting: ['dialogue', 'observability', 'session'],
+  meeting: ['claims', 'dialogue', 'observability', 'session'],
   dialogue: ['knowledge', 'observability', 'session'],
   knowledge: ['world'],
   feishu: ['knowledge', 'session'],

@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { createClueNoter } from '@nexus/claims/meeting-clues.ts';
 import { saveExecution, readExecutionFromStore } from '@nexus/session/execution-archive.mjs';
 import { AnswerEvidenceRegion } from '@nexus/dialogue/answer-evidence.ts';
 import { AuricleVad } from '@nexus/dialogue/auricle-vad.ts';
@@ -75,6 +76,7 @@ export type AssembleMeetingOptions = {
   adapters: MeetingAdapters;
   agent?: Record<string, unknown>;
   onEvent?: (type: string, payload: Payload) => void;
+  meetingInstanceId?: () => string | null | undefined;
 };
 
 export function assembleMeeting({
@@ -87,6 +89,7 @@ export function assembleMeeting({
   adapters,
   agent: agentOptions = {},
   onEvent: appEvent = () => {},
+  meetingInstanceId = () => null,
 }: AssembleMeetingOptions) {
   const board = new MeetingBoard();
   const evidence = new AnswerEvidenceRegion({
@@ -161,6 +164,10 @@ export function assembleMeeting({
     onChat: ({ text, question }: Payload) => board.postChat(text, question),
     onEvent,
   });
+  const clues = createClueNoter({
+    meetingId: meetingInstanceId,
+    append: (type, clue) => session().append(type, clue),
+  });
   const authorize = (scope: unknown, sources?: Parameters<FastSlowAgent['canUseAnswer']>[1]) =>
     agent.canUseAnswer({ preparedContext: scope }, sources);
   return {
@@ -170,6 +177,7 @@ export function assembleMeeting({
     inputControls,
     models: built,
     agent,
+    clues,
     listExecutions: () =>
       session()
         .contextEvents()

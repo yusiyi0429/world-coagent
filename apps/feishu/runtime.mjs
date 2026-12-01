@@ -290,6 +290,9 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
         if (generation !== bindingGeneration) return;
         corrector?.onUtterance(entry);
         try {
+          assembled.clues.noteCaption(entry);
+        } catch {}
+        try {
           agent?.onCaption(entry);
         } catch {}
       },
@@ -553,6 +556,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
   const assembled = assembleMeeting({
     config: env,
     session: () => session,
+    meetingInstanceId: () => audience?.meetingId || null,
     guard,
     tracer: traceBridge,
     models: (shared) => {
@@ -729,6 +733,7 @@ export async function startFeishuRuntime({ env, directory, port = 14682, adapter
             turnsLater: d.turnsLater,
           });
           traceBridge.recordCorrection(d);
+          assembled.clues.noteCorrection(d);
         },
       })
     : null;

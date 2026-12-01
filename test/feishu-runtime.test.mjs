@@ -487,3 +487,45 @@ test('meeting-id restores the stored session of the same meeting instance', asyn
   assert.equal(state.meetingInstanceId, MEETING_ID);
   assert.deepEqual(s.stops, ['restore_session']);
 });
+
+test('native captions: a finished status sentence is noted as a clue of the bound meeting instance', async (t) => {
+  const s = await start(t, {
+    NEXUS_STORAGE_BACKEND: 'postgres',
+    POSTGRES_APP_URL: 'postgres://runtime@127.0.0.1/meetings?sslmode=require',
+    NEXUS_STORAGE_DRIVER_MODULE: new URL('./fixtures/feishu-memory-driver.mjs', import.meta.url).href,
+    NEXUS_OWNER_ID: 'runtime-test',
+    NEXUS_OWNER_EPOCH: '1',
+    NEXUS_POSTGRES_DATABASE: 'meetings',
+    NEXUS_POSTGRES_SCHEMA: 'public',
+  });
+  await joinMeeting(s);
+  await s.post('/native-start', { meetingId: MEETING_ID, meetingNo: MEETING_NO });
+  const now = Date.now();
+  const sentences = [
+    ['s1', '测试接口已经发布到预发环境了'],
+    ['s2', '测试接口发布了吗？'],
+  ];
+  const captions = sentences.map(([id, text], index) =>
+    activity('c' + index, 'transcript_received', [
+      {
+        sentence_id: id,
+        speaker: { id: 'ou_member', user_name: '林知远' },
+        text,
+        start_time_ms: now + index * 1000,
+        end_time_ms: now + 900 + index * 1000,
+      },
+    ]),
+  );
+  assert.equal((await s.post('/native-events', { meetingId: MEETING_ID, events: captions })).status, 200);
+  const sessionId = (await s.state()).meetingId;
+  let clues = [];
+  await until(async () => {
+    const { events } = await createdDrivers.at(-1).readEvents({ meetingId: sessionId });
+    clues = events.filter((event) => event.type === 'claim.clue_noted');
+    return clues.length > 0;
+  });
+  assert.deepEqual(
+    clues.map((event) => [event.payload.meetingId, event.payload.kind, event.payload.speakerId, event.payload.quote]),
+    [[MEETING_ID, 'status_change', 'ou_member', '测试接口已经发布到预发环境了']],
+  );
+});
